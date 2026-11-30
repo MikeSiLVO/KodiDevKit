@@ -2108,6 +2108,10 @@
             <help>True if the game's disc can be ejected, False if the game isn't disc-based or doesn't support ejecting the disc.</help>
         </item>
         <item>
+            <code>RetroPlayer.SupportsSavestates</code>
+            <help>True if the currently-playing game client can save the game's state, False otherwise. This controls the Save / Load OSD item's visibility.</help>
+        </item>
+        <item>
             <code>Skin.HasSetting(setting)</code>
             <help>True if the requested skin setting is true, false otherwise.</help>
         </item>
