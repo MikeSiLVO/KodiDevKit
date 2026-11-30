@@ -16,7 +16,7 @@ _LAYOUTS = [(REPO_ROOT, REPO_ROOT / "data"), (REPO_ROOT / "src" / "kdk", REPO_RO
 PACKAGE_ROOT, DATA_DIR = next(((pkg, data) for pkg, data in _LAYOUTS if (pkg / "libs").is_dir()), _LAYOUTS[0])
 
 # oldest first; a release's history is every branch before its own
-HISTORY = ["Helix", "Isengard", "Jarvis", "Krypton", "Leia", "Matrix", "Nexus", "Omega"]
+HISTORY = ["Helix", "Isengard", "Jarvis", "Krypton", "Leia", "Matrix", "Nexus", "Omega", "Piers"]
 CONSTRUCTOR = re.compile(r'(WINDOW_[A-Z0-9_]+),\s*"([A-Za-z0-9_]+\.xml)"')
 SKIP = re.compile(r"_(START|END)$|^WINDOW_INVALID$")
 

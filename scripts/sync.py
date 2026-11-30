@@ -18,7 +18,7 @@ SHARED_LIB_DIRS = ("addon", "infoprovider", "polib", "reporting", "skin", "utils
 SHARED_LIB_FILES = ("__init__.py", "coredata.py")
 
 SHARED_DATA = ("kodi_builtin_controls.xml",)
-SHARED_DATA_DIRS = ("omega", "piers", "kodi/omega", "kodi/piers", "addon_schema")
+SHARED_DATA_DIRS = ("omega", "piers", "q", "kodi/omega", "kodi/piers", "kodi/q", "addon_schema")
 
 SHARED_SCRIPTS = ("refresh.py", "windows.py")
 

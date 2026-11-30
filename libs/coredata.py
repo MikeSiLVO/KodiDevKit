@@ -19,9 +19,11 @@ def _bundled_dir(release_name: str) -> Optional[Path]:
 
 
 def _latest_bundled_dir() -> Optional[Path]:
-    """Newest supported release that has a bundled snapshot, or None."""
+    """Path to the newest bundled snapshot of a release out of development, or None."""
     from .addon.addon import Addon
     for rel in reversed(Addon.RELEASES):
+        if rel.get("development"):
+            continue
         d = _bundled_dir(rel["name"])
         if d:
             return d

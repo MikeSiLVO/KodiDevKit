@@ -167,7 +167,7 @@ class ValidationLabel:
             (skin_ids if id(po_file) in skin_po else core_ids).update(
                 entry.msgctxt for entry in po_file
                 if (entry.msgid or not english) and (fpath, entry.msgctxt.lstrip("#")) not in unloaded)
-        # Kodi 22 reads a skin's own strings only in 31000-31999
+        # from Kodi 22 on a skin's own strings are read only in 31000-31999
         skin_range_only = getattr(self.addon, "api_version", None) not in (None, "omega")
         for ref in refs:
             key = "#" + ref["name"]
@@ -177,8 +177,8 @@ class ValidationLabel:
                 ref["rule"] = "labels.undefined"
             elif skin_range_only and outside and key in skin_ids:
                 effect = "Kodi's own string" if key in core_ids else "nothing"
-                ref["message"] = (f"Skin string {ref['name']} is outside 31000-31999, so Kodi 22 shows "
-                                  f"{effect} for it")
+                ref["message"] = (f"Skin string {ref['name']} is outside 31000-31999, so Kodi 22 and later "
+                                  f"show {effect} for it")
                 ref["rule"] = "labels.out-of-range"
             else:
                 continue

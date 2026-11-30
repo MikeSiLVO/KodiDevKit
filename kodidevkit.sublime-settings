@@ -139,8 +139,8 @@
     /*
      * Kodi release to validate against
      *
-     * "omega" (Kodi 21) or "piers" (Kodi 22). Leave empty to use the release the skin's
-     * xbmc.gui import names, or the newest when it names none.
+     * "omega" (Kodi 21), "piers" (Kodi 22) or "q" (Kodi 23, in development). Leave empty to use
+     * the release the skin's xbmc.gui import names, or "piers" when it names none.
      */
     "kodi_release": "",
 

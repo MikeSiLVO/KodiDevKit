@@ -33,7 +33,7 @@ COORDINATES_CHILDREN = frozenset({
 })
 
 # group types, whose child controls the window loads too
-GROUP_TYPES = frozenset({"group", "grouplist"})
+GROUP_TYPES = frozenset({"group", "grouplist", "groupmask"})
 
 NEVER_FOCUSABLE = frozenset({
     "fadelabel", "image", "label", "multiimage", "progress", "ranges", "textbox",

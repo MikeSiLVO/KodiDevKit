@@ -130,7 +130,7 @@ class ValidationRepo:
         version = node.get("version") or ""
         wanted = self.addon._safe_version_tuple(version)
         lowest = self.addon._safe_version_tuple(node.get("minversion") or version)
-        name = forced.capitalize()
+        name = release["label"]
         if wanted is None or lowest is None:
             return
         if lowest > self.addon._safe_version_tuple(release["gui_version"]):

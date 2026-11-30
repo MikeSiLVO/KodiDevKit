@@ -39,11 +39,13 @@ class TestSkinStringRange(unittest.TestCase):
             provider.init_addon(path)
             return sorted(r["message"] for r in provider.get_check_listitems("label") if r.get("file"))
 
-    def test_piers(self):
-        self.assertEqual(self._messages("5.18.0"), [
-            "Skin string 186 is outside 31000-31999, so Kodi 22 shows Kodi's own string for it",
-            "Skin string 32000 is outside 31000-31999, so Kodi 22 shows nothing for it",
-        ])
+    def test_piers_and_q(self):
+        """Piers and Q flag skin ids outside 31000-31999, naming what Kodi shows instead."""
+        for gui in ("5.18.0", "5.19.0"):
+            self.assertEqual(self._messages(gui), [
+                "Skin string 186 is outside 31000-31999, so Kodi 22 and later show Kodi's own string for it",
+                "Skin string 32000 is outside 31000-31999, so Kodi 22 and later show nothing for it",
+            ])
 
     def test_omega(self):
         self.assertEqual(self._messages("5.17.0"), [])

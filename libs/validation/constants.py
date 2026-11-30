@@ -228,7 +228,7 @@ def viewtype_problem(value):
 def attribute_bool_problem(attr, value):
     """How Kodi misreads a bool attribute, or None; each one compares its own spellings by hand."""
     v = value.strip().lower()
-    if attr in ("flipx", "flipy", "pulse", "loop", "always", "background"):
+    if attr in ("flipx", "flipy", "pulse", "loop", "always", "background", "mipmap", "subpixel"):
         if v not in ("true", "false"):
             return f'{attr}="{value}" is off: Kodi turns it on only for "true"'
     elif attr == "scalediffuse":

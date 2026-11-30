@@ -85,11 +85,17 @@ class TestRepo(unittest.TestCase):
         """The repo check reports an xbmc.gui import the release named in the settings refuses."""
         self._addon(gui="5.18.0")
         self.assertEqual(self._messages({"kodi_release": "omega"}),
-                         ["Kodi repo: xbmc.gui 5.18.0 is newer than Omega's 5.17.0, so Omega will not load it"])
+                         ["Kodi repo: xbmc.gui 5.18.0 is newer than Kodi Omega's 5.17.0, so Kodi Omega will not "
+                          "load it"])
         self._addon(gui="5.16.0")
         self.assertEqual(self._messages({"kodi_release": "piers"}),
-                         ["Kodi repo: xbmc.gui 5.16.0 is older than the 5.17.0 Piers still accepts, "
-                          "so Piers will not load it"])
+                         ["Kodi repo: xbmc.gui 5.16.0 is older than the 5.17.0 Kodi Piers still accepts, "
+                          "so Kodi Piers will not load it"])
+        self._addon(gui="5.19.0")
+        self.assertEqual(self._messages({"kodi_release": "piers"}),
+                         ["Kodi repo: xbmc.gui 5.19.0 is newer than Kodi Piers's 5.18.0, so Kodi Piers will not "
+                          "load it"])
+        self.assertEqual(self._messages({"kodi_release": "q"}), [])
         self._addon(gui="5.17.0")
         self.assertEqual(self._messages({"kodi_release": "piers"}), [])
 

@@ -56,8 +56,9 @@ class TestCoordinatesChildren(unittest.TestCase):
 
 
 class TestGroupTypes(unittest.TestCase):
-    def test_group_and_grouplist(self):
-        self.assertEqual(GROUP_TYPES, frozenset({"group", "grouplist"}))
+    def test_group_types(self):
+        """The types whose child controls the window loads with them."""
+        self.assertEqual(GROUP_TYPES, frozenset({"group", "grouplist", "groupmask"}))
 
     def test_no_container_overlap(self):
         self.assertFalse(GROUP_TYPES & CONTAINER_TYPES)

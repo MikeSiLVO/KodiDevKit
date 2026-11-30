@@ -1,0 +1,2499 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Builtins and boolean conditions Kodi 23 registers.
+     Maintained by hand: check new names against Kodi's registration maps for conditions and
+     builtins, not against the doxygen.
+
+     The names and descriptions below are taken from Kodi:
+       Copyright (C) Team Kodi, https://kodi.tv
+       SPDX-License-Identifier: GPL-2.0-or-later
+     Used here under GPL-3.0-or-later, as GPL-2.0-or-later permits. -->
+<root>
+    <builtins>
+        <item>
+            <code>Action(action[,window])</code>
+            <help>Executes an action (same as in keymap) for the given window or the active window if the parameter window is omitted. The parameter window can either be the window's id, or in the case of a standard window, the window's name. See here for a list of window names, and their respective ids.</help>
+        </item>
+        <item>
+            <code>ActivateScreensaver</code>
+            <help>Starts the screensaver</help>
+        </item>
+        <item>
+            <code>ActivateWindow(window[,dir, return])</code>
+            <help>Opens the given window. The parameter window can either be the window's id, or in the case of a standard window, the window's name. See \ref window_ids "here" for a list of window names, and their respective ids.</help>
+        </item>
+        <item>
+            <code>ActivateWindowAndFocus(id1, id2,item1, id3,item2)</code>
+            <help>Activate window with id1, first focus control id2 and then focus control id3. if either of the controls is a container, you can specify which item to focus (else, set it to 0).</help>
+        </item>
+        <item>
+            <code>Addon.Default.OpenSettings(extensionpoint)</code>
+            <help>Open a settings dialog for the default addon of the given type (extensionpoint)</help>
+        </item>
+        <item>
+            <code>Addon.Default.Set(extensionpoint)</code>
+            <help>Open a select dialog to allow choosing the default addon of the given type (extensionpoint)</help>
+        </item>
+        <item>
+            <code>Addon.OpenSettings(id)</code>
+            <help>Open a settings dialog for the addon of the given id</help>
+        </item>
+        <item>
+            <code>AlarmClock(name,command[,time,silent,loop])</code>
+            <help>Pops up a dialog asking for the length of time for the alarm (unless the parameter time is specified), and starts a timer. When the timer runs out, it'll execute the built-in command (the parameter command) if it is specified, otherwise it'll pop up an alarm notice.</help>
+        </item>
+        <item>
+            <code>analogfastforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogmove</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogmovexleft</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogmovexright</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogmoveydown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogmoveyup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogrewind</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogseekback</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>analogseekforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>aspectratio</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>audiodelay</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>audiodelayminus</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>audiodelayplus</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>audionextlanguage</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>audiotoggledigital</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>back</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>backspace</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>bigstepback</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>bigstepforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>blue</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>browsesubtitle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>CancelAlarm(name[,silent])</code>
+            <help>Cancel a running alarm. Set silent to true to hide the alarm notification.</help>
+        </item>
+        <item>
+            <code>CECActivateSource</code>
+            <help>Wake up playing device via a CEC peripheral</help>
+        </item>
+        <item>
+            <code>CECStandby</code>
+            <help>Put playing device on standby via a CEC peripheral</help>
+        </item>
+        <item>
+            <code>CECToggleState</code>
+            <help>Toggle state of playing device via a CEC peripheral</help>
+        </item>
+        <item>
+            <code>channeldown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>channelnumberseparator</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>channelup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>chapterorbigstepback</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>chapterorbigstepforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>cleanlibrary(type)</code>
+            <help>Clean the video/music library</help>
+        </item>
+        <item>
+            <code>ClearProperty(key[,id])</code>
+            <help>Clears a window property for the current focused window/dialog(key), or the specified window (key,id).</help>
+        </item>
+        <item>
+            <code>close</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>codecinfo</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Container.NextSortMethod</code>
+            <help>Change to the next sort method.</help>
+        </item>
+        <item>
+            <code>Container.NextViewMode</code>
+            <help>Select the next view mode.</help>
+        </item>
+        <item>
+            <code>Container.PreviousSortMethod</code>
+            <help>Change to the previous sort method.</help>
+        </item>
+        <item>
+            <code>Container.PreviousViewMode</code>
+            <help>Select the previous view mode.</help>
+        </item>
+        <item>
+            <code>Container.Refresh(url)</code>
+            <help>Refresh current listing</help>
+        </item>
+        <item>
+            <code>container.setsortdirection</code>
+            <help>Toggle the sort direction</help>
+        </item>
+        <item>
+            <code>Container.SetSortMethod(id)</code>
+            <help>Change to the specified sort method. (For list of ID's \ref SortBy "see List" of sort methods below)</help>
+        </item>
+        <item>
+            <code>Container.SetViewMode(id)</code>
+            <help>Set the current view mode (list, icons etc.) to the given container id.</help>
+        </item>
+        <item>
+            <code>Container.Update(url,[replace])</code>
+            <help>Update current listing. Send Container.Update(path,replace) to reset the path history.</help>
+        </item>
+        <item>
+            <code>contextmenu</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>control.message(controlId, action[, windowId])</code>
+            <help>Send a given message to a control within a given window</help>
+        </item>
+        <item>
+            <code>control.move(id, offset)</code>
+            <help>Tells the specified control to 'move' to another entry specified by offset</help>
+        </item>
+        <item>
+            <code>Control.ResetGroupList(id)</code>
+            <help>Resets a grouplist control's focus to its first item and scrolls back to the top.</help>
+        </item>
+        <item>
+            <code>control.setfocus(controlId[, subitemId])</code>
+            <help>Change current focus to a different control id</help>
+        </item>
+        <item>
+            <code>control.sethidden(controlId)</code>
+            <help>Set the control id to hidden</help>
+        </item>
+        <item>
+            <code>control.setvisible(controlId)</code>
+            <help>Set the control id to visible</help>
+        </item>
+        <item>
+            <code>copy</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>createbookmark</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>createepisodebookmark</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>cursorleft</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>cursorright</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>cyclesubtitle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>cycletonemapmethod</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>decreasepar</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>decreaserating</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>decreasevisrating</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>delete</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Dialog.Close(dialog[,force])</code>
+            <help>Close a dialog. Set force to true to bypass animations. Use (all,true) to close all opened dialogs at once.</help>
+        </item>
+        <item>
+            <code>dialogselectaudio</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>dialogselectsubtitle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>dialogselectvideo</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>doubleclick</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>down</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>EjectTray</code>
+            <help>Either opens or closes the DVD tray, depending on its current state.</help>
+        </item>
+        <item>
+            <code>EnableAddon(id)</code>
+            <help>Enable the specified plugin/script</help>
+        </item>
+        <item>
+            <code>enter</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>error</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>exportlibrary(type [, exportSingeFile, exportThumbs, overwrite, exportActorThumbs])</code>
+            <help>Export the video/music library</help>
+        </item>
+        <item>
+            <code>exportlibrary2</code>
+            <help>Export the video/music library</help>
+        </item>
+        <item>
+            <code>Extract(url [, dest])</code>
+            <help>Extracts a specified archive to an optionally specified 'absolute' path.</help>
+        </item>
+        <item>
+            <code>fastforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filter</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filterclear</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms2</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms3</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms4</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms5</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms6</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms7</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms8</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>filtersms9</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>firstpage</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>fullscreen</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>green</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>guiprofile</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>hdrtoggle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Hibernate</code>
+            <help>Hibernate (S4) the System</help>
+        </item>
+        <item>
+            <code>highlight</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>increasepar</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>increaserating</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>increasevisrating</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>info</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>InhibitIdleShutdown(true/false)</code>
+            <help>Prevent the system to shutdown on idle.</help>
+        </item>
+        <item>
+            <code>InhibitScreensaver(yesNo)</code>
+            <help>Inhibit the screensaver</help>
+        </item>
+        <item>
+            <code>InstallAddon(id)</code>
+            <help>Install the specified plugin/script</help>
+        </item>
+        <item>
+            <code>InstallFromZip</code>
+            <help>Opens the "Install from zip" dialog if "Unknown sources" is enabled. Prompts the warning message if not.</help>
+        </item>
+        <item>
+            <code>jumpsms2</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms3</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms4</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms5</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms6</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms7</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms8</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>jumpsms9</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>lastpage</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>left</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>leftclick</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>LoadProfile(profilename,[prompt])</code>
+            <help>Load the specified profile. If prompt is not specified, and a password would be required for the requested profile, this command will silently fail. If prompt is specified and a password is required, a password dialog will be shown.</help>
+        </item>
+        <item>
+            <code>LoadSkin(skinId)</code>
+            <help>Loads the skin passed as a parameter</help>
+        </item>
+        <item>
+            <code>lockpreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>longclick</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>longpress</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Mastermode</code>
+            <help>Runs Kodi in master mode</help>
+        </item>
+        <item>
+            <code>menu</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>middleclick</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Minimize</code>
+            <help>Minimizes Kodi</help>
+        </item>
+        <item>
+            <code>mousedrag</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>mousedragend</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>mousemove</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>move</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>moveitemdown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>moveitemup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>musiclibrary.refreshalbum([albumId\])</code>
+            <help>Rescrapes additional information for a given album</help>
+        </item>
+        <item>
+            <code>musiclibrary.refreshartist([artistId\])</code>
+            <help>Rescrapes additional information for a given artist</help>
+        </item>
+        <item>
+            <code>Mute</code>
+            <help>Mutes (or unmutes) the volume.</help>
+        </item>
+        <item>
+            <code>nextcalibration</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextchannelgroup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextletter</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextpicture</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextpreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextresolution</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextscene</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextstereomode</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>nextsubtitle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>noop</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Notification(header,message[,time,image])</code>
+            <help>Will display a notification dialog with the specified header and message, in addition you can set the length of time it displays in milliseconds and a icon image.</help>
+        </item>
+        <item>
+            <code>NotifyAll(sender, data [, json])</code>
+            <help>Notify all connected clients</help>
+        </item>
+        <item>
+            <code>osd</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>pagedown(controlId)</code>
+            <help>Send a page down event to the pagecontrol with given id</help>
+        </item>
+        <item>
+            <code>pageup(controlId)</code>
+            <help>Send a page up event to the pagecontrol with given id</help>
+        </item>
+        <item>
+            <code>pangesture</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>parentdir</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>parentfolder</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>pause</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>play</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playdisc</code>
+            <help>Plays the inserted disc, like CD, DVD or Blu-ray, in the disc drive.</help>
+        </item>
+        <item>
+            <code>playdvd</code>
+            <help>Plays the inserted disc, like CD, DVD or Blu-ray, in the disc drive.</help>
+        </item>
+        <item>
+            <code>PlayerControl(control[,param])</code>
+            <help>Allows control of music and videos. | Control | Video playback behaviour | Audio playback behaviour | Added in | |:------------------------|:---------------------------------------|:----------------------------|:------------| | Play | Play/Pause | Play/Pause | | | Stop | Stop | Stop | | | Forward |...</help>
+        </item>
+        <item>
+            <code>playerdebug</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playerdebugvideo</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playerprocessinfo</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playerprogramselect</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playerresolutionselect</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playlist</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Playlist.Clear</code>
+            <help>Clear the current playlist</help>
+        </item>
+        <item>
+            <code>Playlist.PlayOffset(positionType[,position])</code>
+            <help>Start playing from a particular offset in the playlist</help>
+        </item>
+        <item>
+            <code>PlayMedia(media[,isdir][,1],[playoffset=xx])</code>
+            <help>Plays the given media. This can be a playlist, music, or video file, directory, plugin, disc image stack, video file stack or an URL. The optional parameter ,isdir can be used for playing a directory. ,1 will start the media without switching to fullscreen.</help>
+        </item>
+        <item>
+            <code>playnext</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playpause</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playplaylist</code>
+            <help>Plays a playlist on the Blu-ray in the disc drive.</help>
+        </item>
+        <item>
+            <code>playpvr</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playpvrradio</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>playpvrtv</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>PlayWith(core)</code>
+            <help>Play the selected item with the specified player core.</help>
+        </item>
+        <item>
+            <code>Powerdown</code>
+            <help>Powerdown system</help>
+        </item>
+        <item>
+            <code>previouschannelgroup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previousmenu</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previouspicture</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previouspreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previousscene</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previousstereomode</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>previoussubtitle</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>prevletter</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>PVR.EpgGridControl</code>
+            <help>Control PVR Guide window's EPG grid</help>
+        </item>
+        <item>
+            <code>PVR.SearchMissingChannelIcons</code>
+            <help>Will start a search for missing channel icons</help>
+        </item>
+        <item>
+            <code>PVR.SeekPercentage</code>
+            <help>Performs a seek to the given percentage in timeshift buffer, if timeshifting is supported</help>
+        </item>
+        <item>
+            <code>PVR.ToggleRecordPlayingChannel</code>
+            <help>Will toggle recording on playing channel, if any</help>
+        </item>
+        <item>
+            <code>queue</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>QueueMedia(media[,isdir][,1][,playnext],[playoffset=xx])</code>
+            <help>Queues the given media. This can be a playlist, music, or video file, directory, plugin, disc image stack, video file stack or an URL. The optional parameter ,isdir can be used for playing a directory. ,1 will start the media without switching to fullscreen.</help>
+        </item>
+        <item>
+            <code>Quit</code>
+            <help>Quits Kodi</help>
+        </item>
+        <item>
+            <code>randompreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Reboot</code>
+            <help>Cold reboots the system (power cycle)</help>
+        </item>
+        <item>
+            <code>record</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>RecursiveSlideShow(dir)</code>
+            <help>Run a slideshow from the specified directory, including all subdirs.</help>
+        </item>
+        <item>
+            <code>red</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>RefreshRSS</code>
+            <help>Reload RSS feeds from RSSFeeds.xml</help>
+        </item>
+        <item>
+            <code>reloadkeymaps</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>ReloadSkin(reload)</code>
+            <help>Reloads the current skin – useful for Skinners to use after they upload modified skin files (saves power cycling)</help>
+        </item>
+        <item>
+            <code>rename</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>ReplaceWindow(window,dir)</code>
+            <help>Replaces the current window with the given window. This is the same as ActivateWindow() but it doesn't update the window history list, so when you go back from the new window it will not return to the previous window, rather will return to the previous window's previous window.</help>
+        </item>
+        <item>
+            <code>ReplaceWindowAndFocus(id1, id2,item1, id3,item2)</code>
+            <help>Replace window with id1, first focus control id2 and then focus control id3. if either of the controls is a container, you can specify which item to focus (else, set it to 0).</help>
+        </item>
+        <item>
+            <code>Reset</code>
+            <help>Reset the system (same as reboot)</help>
+        </item>
+        <item>
+            <code>resetcalibration</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>resetscreensaver</code>
+            <help>Reset Screensaver</help>
+        </item>
+        <item>
+            <code>Restart</code>
+            <help>Restart the system (same as reboot)</help>
+        </item>
+        <item>
+            <code>RestartApp</code>
+            <help>Restarts Kodi (only implemented under Windows and Linux)</help>
+        </item>
+        <item>
+            <code>rewind</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>right</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>rightclick</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>RipCD</code>
+            <help>Will rip the inserted CD from the DVD-ROM drive.</help>
+        </item>
+        <item>
+            <code>rotate</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>rotateccw</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>rotategesture</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>RunAddon(id[,opt])</code>
+            <help>Runs the specified plugin/script</help>
+        </item>
+        <item>
+            <code>RunAppleScript(script[,args])</code>
+            <help>Run the specified AppleScript command</help>
+        </item>
+        <item>
+            <code>RunPlugin(plugin)</code>
+            <help>Runs the plugin. Full path must be specified. Does not work for folder plugins</help>
+        </item>
+        <item>
+            <code>RunScript(script[,args])</code>
+            <help>Runs the python script. You must specify the full path to the script. If the script is an add-on, you can also execute it using its add-on id. As of 2007/02/24, all extra parameters are passed to the script as arguments and can be accessed by python using sys.argv</help>
+        </item>
+        <item>
+            <code>scanitem</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>screenshot</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>scrolldown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>scrollup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>Seek(seconds)</code>
+            <help>Seeks to the specified relative amount of seconds within the current playing media. A negative value will seek backward and a positive value forward.</help>
+        </item>
+        <item>
+            <code>select</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>sendclick(controlId [, windowId])</code>
+            <help>Send a click message from the given control to the given window</help>
+        </item>
+        <item>
+            <code>setfocus</code>
+            <help>Change current focus to a different control id</help>
+        </item>
+        <item>
+            <code>SetGUILanguage(lang)</code>
+            <help>Set GUI Language</help>
+        </item>
+        <item>
+            <code>SetProperty(key,value[,id])</code>
+            <help>Sets a window property for the current window (key,value), or the specified window (key,value,id).</help>
+        </item>
+        <item>
+            <code>setrating</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>SetStereoMode(ident)</code>
+            <help>Changes the stereo mode of the GUI. Params can be: toggle, next, previous, select, tomono or any of the supported stereomodes (off, split_vertical, split_horizontal, row_interleaved, hardware_based, anaglyph_cyan_red, anaglyph_green_magenta, monoscopic)</help>
+        </item>
+        <item>
+            <code>settingslevelchange</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>settingsreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>SetVolume(percent[,showvolumebar])</code>
+            <help>Sets the volume to the percentage specified. Optionally, show the Volume Dialog in Kodi when setting the volume.</help>
+        </item>
+        <item>
+            <code>shift</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>ShowPicture(picture)</code>
+            <help>Display a picture by file path.</help>
+        </item>
+        <item>
+            <code>showpreset</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>showsubtitles</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>showtime</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>showtimerrule</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>showvideomenu</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>ShutDown</code>
+            <help>Trigger default Shutdown action defined in System Settings</help>
+        </item>
+        <item>
+            <code>Skin.Reset(setting)</code>
+            <help>Resets the skin setting. If setting is a bool setting (i.e. set via SetBool or ToggleSetting) then the setting is reset to false. If setting is a string (Set via &lt;c&gt;SetString&lt;/c&gt;, &lt;c&gt;SetImage&lt;/c&gt; or &lt;c&gt;SetPath&lt;/c&gt;) then it is set to empty.</help>
+        </item>
+        <item>
+            <code>Skin.ResetSettings()</code>
+            <help>Resets all the above skin settings to their defaults (toggles all set to false, strings all set to empty.)</help>
+        </item>
+        <item>
+            <code>Skin.SelectBool(header, label1|setting1, label2|setting2, ...)</code>
+            <help>Pops up select dialog to select between multiple skin setting options.</help>
+        </item>
+        <item>
+            <code>Skin.SetAddon(string,type)</code>
+            <help>Pops up a select dialog and allows the user to select an add-on of the given type to be used elsewhere in the skin via the info tag Skin.String(string). The most common types are xbmc.addon.video, xbmc.addon.audio, xbmc.addon.image and xbmc.addon.executable.</help>
+        </item>
+        <item>
+            <code>Skin.SetBool(setting[,value])</code>
+            <help>Sets the skin setting to true, for use with the conditional visibility tags containing Skin.HasSetting(setting). The settings are saved per-skin in settings.xml just like all the other Kodi settings.</help>
+        </item>
+        <item>
+            <code>Skin.SetColor(string,header[,colorfile,selectedcolor])</code>
+            <help>Pops up a color selection dialog and allows the user to select a color to be used to define the color of a label control or as a colordiffuse value for a texture elsewhere in the skin via the info tag Skin.String(string).</help>
+        </item>
+        <item>
+            <code>Skin.SetFile(string,mask,folderpath)</code>
+            <help>\" minus quotes. If the folderpath parameter is set the file browser will start in that folder.</help>
+        </item>
+        <item>
+            <code>Skin.SetImage(string[,url])</code>
+            <help>Pops up a file browser and allows the user to select an image file to be used in an image control elsewhere in the skin via the info tag Skin.String(string). If the value parameter is specified, then the file browser dialog does not pop up, and the image path is set directly.</help>
+        </item>
+        <item>
+            <code>Skin.SetNumeric(numeric[,value])</code>
+            <help>Pops up a keyboard dialog and allows the user to input a numerical.</help>
+        </item>
+        <item>
+            <code>Skin.SetPath(string[,value])</code>
+            <help>Pops up a folder browser and allows the user to select a folder of images to be used in a multi image control else where in the skin via the info tag Skin.String(string). If the value parameter is specified, then the file browser dialog does not pop up, and the path is set directly.</help>
+        </item>
+        <item>
+            <code>Skin.SetString(string[,value])</code>
+            <help>Pops up a keyboard dialog and allows the user to input a string which can be used in a label control elsewhere in the skin via the info tag Skin.String(string). The value of the setting can also be compared to another value using the info bool Skin.String(string, value).</help>
+        </item>
+        <item>
+            <code>Skin.Theme(cycle)</code>
+            <help>Cycles the skin theme. Skin.theme(-1) will go backwards.</help>
+        </item>
+        <item>
+            <code>Skin.TimerStart(timer)</code>
+            <help>Starts the timer with name timer</help>
+        </item>
+        <item>
+            <code>Skin.TimerStop(timer)</code>
+            <help>Stops the timer with name timer</help>
+        </item>
+        <item>
+            <code>Skin.ToggleDebug</code>
+            <help>Toggles skin debug info on/off</help>
+        </item>
+        <item>
+            <code>Skin.ToggleSetting(setting)</code>
+            <help>Toggles the skin setting for use with conditional visibility tags containing Skin.HasSetting(setting).</help>
+        </item>
+        <item>
+            <code>skipnext</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>skipprevious</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>SlideShow(dir [,recursive, [not]random])</code>
+            <help>Starts a slideshow of pictures in the folder dir. Optional parameters are</help>
+        </item>
+        <item>
+            <code>smallstepback</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>StartAndroidActivity(package,[intent,dataType,dataURI,flags,extras,action,category,className])</code>
+            <help>Launch an Android native app with the given package name. Optional parms (in order): intent, dataType, dataURI, flags, extras, action, category, className.</help>
+        </item>
+        <item>
+            <code>stepback</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>stepforward</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>stereomode</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>stereomodetomono</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>stop</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>StopScript(id)</code>
+            <help>Stop the script by ID or path, if running</help>
+        </item>
+        <item>
+            <code>subtitlealign</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>subtitledelay</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>subtitledelayminus</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>subtitledelayplus</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>subtitleshiftdown</code>
+            <help>Shift down the subtitle position</help>
+        </item>
+        <item>
+            <code>subtitleshiftup</code>
+            <help>Shift up the subtitle position</help>
+        </item>
+        <item>
+            <code>Suspend</code>
+            <help>Suspends (S3 / S1 depending on bios setting) the System</help>
+        </item>
+        <item>
+            <code>swipedown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>swipeleft</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>swiperight</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>swipeup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>switchplayer</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>symbols</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>System.Exec(exec)</code>
+            <help>Execute shell commands</help>
+        </item>
+        <item>
+            <code>System.ExecWait(exec)</code>
+            <help>Execute shell commands and freezes Kodi until shell is closed</help>
+        </item>
+        <item>
+            <code>System.LogOff</code>
+            <help>Log off current user.</help>
+        </item>
+        <item>
+            <code>TakeScreenshot(url[,video])</code>
+            <help>Takes a Screenshot</help>
+        </item>
+        <item>
+            <code>tap</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>tempodown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>tempoup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>togglecommskip</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>ToggleDebug</code>
+            <help>Toggles debug mode on/off</help>
+        </item>
+        <item>
+            <code>ToggleDirtyRegionVisualization</code>
+            <help>makes dirty regions visible for debugging proposes.</help>
+        </item>
+        <item>
+            <code>ToggleDPMS</code>
+            <help>Toggle DPMS mode manually</help>
+        </item>
+        <item>
+            <code>togglefont</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>togglefullscreen</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>togglestereomode</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>togglewatched</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>UnloadSkin()</code>
+            <help>Unloads the current skin</help>
+        </item>
+        <item>
+            <code>up</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>UpdateAddonRepos</code>
+            <help>Triggers a forced update of enabled add-on repositories.</help>
+        </item>
+        <item>
+            <code>updatelibrary([type, suppressDialogs])</code>
+            <help>Update the selected library (music or video)</help>
+        </item>
+        <item>
+            <code>UpdateLocalAddons</code>
+            <help>Triggers a scan of local add-on directories.</help>
+        </item>
+        <item>
+            <code>verticalshiftdown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>verticalshiftup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>videolibrary.search</code>
+            <help>Brings up a search dialog which will search the library</help>
+        </item>
+        <item>
+            <code>videonextstream</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>voicerecognizer</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>volampdown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>volampup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>volumeamplification</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>volumedown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>volumeup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>WakeOnLan(mac)</code>
+            <help>Sends the wake-up packet to the broadcast address for the specified MAC address (Format: FF:FF:FF:FF:FF:FF or FF-FF-FF-FF-FF-FF).</help>
+        </item>
+        <item>
+            <code>Weather.LocationNext</code>
+            <help>Switch to next weather location</help>
+        </item>
+        <item>
+            <code>Weather.LocationPrevious</code>
+            <help>Switch to previous weather location</help>
+        </item>
+        <item>
+            <code>Weather.LocationSet</code>
+            <help>Switch to given weather location (parameter can be 1-N where N is the number of configured locations).</help>
+        </item>
+        <item>
+            <code>Weather.Refresh</code>
+            <help>Force weather data refresh.</help>
+        </item>
+        <item>
+            <code>wheeldown</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>wheelup</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>yellow</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomgesture</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomin</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel1</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel2</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel3</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel4</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel5</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel6</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel7</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel8</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomlevel9</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomnormal</code>
+            <help>Built-in action.</help>
+        </item>
+        <item>
+            <code>zoomout</code>
+            <help>Built-in action.</help>
+        </item>
+    </builtins>
+    <conditions>
+        <item>
+            <code>Addon.SettingBool(addon_id,setting_id)</code>
+            <help>True if the setting `setting_id` belonging to the addon with the id `addon_id` is True, False otherwise.</help>
+        </item>
+        <item>
+            <code>Container(id).Column(parameter)</code>
+            <help>True if the column number of the focused position matches the specified parameter.</help>
+        </item>
+        <item>
+            <code>Container(id).HasFocus(item_number)</code>
+            <help>True if the container with id (or current container if id is omitted) has static content and is focused on the item with id item_number.</help>
+        </item>
+        <item>
+            <code>Container(id).HasNext</code>
+            <help>True if the container or textbox with id (id) has a next page.</help>
+        </item>
+        <item>
+            <code>Container(id).HasParent</code>
+            <help>True when the container with given id contains a parent ('..') item.</help>
+        </item>
+        <item>
+            <code>Container(id).HasPrevious</code>
+            <help>True if the container or textbox with id (id) has a previous page.</help>
+        </item>
+        <item>
+            <code>Container(id).IsUpdating</code>
+            <help>True if the container with dynamic list content is currently updating.</help>
+        </item>
+        <item>
+            <code>Container(id).OnNext</code>
+            <help>True if the container with id (or current container if id is omitted) is moving to the next item. Allows views to be custom-designed (such as 3D coverviews etc.)</help>
+        </item>
+        <item>
+            <code>Container(id).OnPrevious</code>
+            <help>True if the container with id (or current container if id is omitted) is moving to the previous item. Allows views to be custom-designed (such as 3D coverviews etc).</help>
+        </item>
+        <item>
+            <code>Container(id).OnScrollNext</code>
+            <help>True if the container with id (or current container if id is omitted) is scrolling to the next item. Differs from ref Container_OnNext "OnNext" in that ref Container_OnNext "OnNext" triggers on movement even if there is no scroll involved.</help>
+        </item>
+        <item>
+            <code>Container(id).OnScrollPrevious</code>
+            <help>True if the container with id (or current container if id is omitted) is scrolling to the previous item. Differs from ref Container_OnPrevious "OnPrevious" in that ref Container_OnPrevious "OnPrevious" triggers on movement even if there is no scroll involved.</help>
+        </item>
+        <item>
+            <code>Container(id).Position(parameter)</code>
+            <help>True if the container with id (or current container if id is omitted) is focused on the specified position.</help>
+        </item>
+        <item>
+            <code>Container(id).Row(parameter)</code>
+            <help>True if the row number of the focused position matches the specified parameter.</help>
+        </item>
+        <item>
+            <code>Container(id).Scrolling</code>
+            <help>True if the user is currently scrolling through the container with id (or current container if id is omitted).</help>
+        </item>
+        <item>
+            <code>Container(id).SubItem(item_number)</code>
+            <help>True if the container with id (or current container if id is omitted) is focused on the specified subitem.</help>
+        </item>
+        <item>
+            <code>Container.CanFilter</code>
+            <help>True when the current container can be filtered.</help>
+        </item>
+        <item>
+            <code>Container.CanFilterAdvanced</code>
+            <help>True when advanced filtering can be applied to the current container.</help>
+        </item>
+        <item>
+            <code>Container.Content(parameter)</code>
+            <help>True if the current container you are in contains the following: - &lt;b&gt;files&lt;/b&gt; - &lt;b&gt;songs&lt;/b&gt; - &lt;b&gt;artists&lt;/b&gt; - &lt;b&gt;albums&lt;/b&gt; - &lt;b&gt;movies&lt;/b&gt; - &lt;b&gt;tvshows&lt;/b&gt; - &lt;b&gt;seasons&lt;/b&gt; - &lt;b&gt;episodes&lt;/b&gt; - &lt;b&gt;musicvideos&lt;/b&gt; - &lt;b&gt;genres&lt;/b&gt; - &lt;b&gt;years&lt;/b&gt; - &lt;b&gt;actors&lt;/b&gt; - &lt;b&gt;playlists&lt;/b&gt; - &lt;b&gt;plugins&lt;/b&gt; - &lt;b&gt;studios&lt;/b&gt; - &lt;b&gt;directors&lt;/b&gt; - &lt;b&gt;sets&lt;/b&gt; - &lt;b&gt;tags&lt;/b&gt; - &lt;b&gt;videoversions&lt;/b&gt; - &lt;b&gt;videoassets&lt;/b&gt; - &lt;b&gt;videoextras&lt;/b&gt;</help>
+        </item>
+        <item>
+            <code>Container.Filtered</code>
+            <help>True when a mediafilter is applied to the current container.</help>
+        </item>
+        <item>
+            <code>Container.HasFiles</code>
+            <help>True if the container contains files.</help>
+        </item>
+        <item>
+            <code>Container.HasFolders</code>
+            <help>True if the container contains folders.</help>
+        </item>
+        <item>
+            <code>Container.HasThumb</code>
+            <help>True if the current container you are in has a thumb assigned to it.</help>
+        </item>
+        <item>
+            <code>Container.IsStacked</code>
+            <help>True if the container is currently in stacked mode.</help>
+        </item>
+        <item>
+            <code>Container.SortDirection(direction)</code>
+            <help>True if the sort direction of a container equals direction.</help>
+        </item>
+        <item>
+            <code>Container.SortMethod(sortid)</code>
+            <help>True if the current sort method matches the specified SortID (see ref List_of_sort_methods "SortUtils").</help>
+        </item>
+        <item>
+            <code>Control.HasFocus(id)</code>
+            <help>True if the currently focused control has id "id".</help>
+        </item>
+        <item>
+            <code>Control.IsEnabled(id)</code>
+            <help>True if the control with id "id" is enabled.</help>
+        </item>
+        <item>
+            <code>Control.IsVisible(id)</code>
+            <help>True if the control with id "id" is visible.</help>
+        </item>
+        <item>
+            <code>ControlGroup(id).HasFocus(controlid)</code>
+            <help>True if the group with id "id" has focus. If "controlid" is given, True if that control is the one currently selected in the group instead.</help>
+        </item>
+        <item>
+            <code>false</code>
+            <help>Always evaluates to false.</help>
+        </item>
+        <item>
+            <code>Integer.IsEqual(info,number)</code>
+            <help>True if the value of the infolabel is equal to the supplied number.</help>
+        </item>
+        <item>
+            <code>Integer.IsEven(info)</code>
+            <help>True if the value of the infolabel is odd</help>
+        </item>
+        <item>
+            <code>Integer.IsGreater(info,number)</code>
+            <help>True if the value of the infolabel is greater than to the supplied number.</help>
+        </item>
+        <item>
+            <code>Integer.IsGreaterOrEqual(info,number)</code>
+            <help>True if the value of the infolabel is greater or equal to the supplied number.</help>
+        </item>
+        <item>
+            <code>Integer.IsLess(info,number)</code>
+            <help>True if the value of the infolabel is less than the supplied number.</help>
+        </item>
+        <item>
+            <code>Integer.IsLessOrEqual(info,number)</code>
+            <help>True if the value of the infolabel is less or equal to the supplied number.</help>
+        </item>
+        <item>
+            <code>Integer.IsOdd(info)</code>
+            <help>True if the value of the infolabel is odd</help>
+        </item>
+        <item>
+            <code>Library.HasContent(boxsets)</code>
+            <help>True if there are albums in the library which are boxsets.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(compilations)</code>
+            <help>True if the library has compilations.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(movies)</code>
+            <help>True if the library has movies.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(moviesets)</code>
+            <help>True if the library has movie sets.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(music)</code>
+            <help>True if the library has music content.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(musicvideos)</code>
+            <help>True if the library has music videos.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Arranger)</code>
+            <help>True if there are songs in the library which have an arranger.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Composer)</code>
+            <help>True if there are songs in the library which have composers.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Conductor)</code>
+            <help>True if there are songs in the library which have a conductor.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.DJMixer)</code>
+            <help>True if there are songs in the library which have a DJMixer.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Engineer)</code>
+            <help>True if there are songs in the library which have an engineer.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Lyricist)</code>
+            <help>True if there are songs in the library which have a lyricist.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Mixer)</code>
+            <help>True if there are songs in the library which have a mixer.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Orchestra)</code>
+            <help>True if there are songs in the library which have an orchestra.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Producer)</code>
+            <help>True if there are songs in the library which have an producer.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(Role.Remixer)</code>
+            <help>True if there are songs in the library which have a remixer.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(singles)</code>
+            <help>True if the library has singles.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(tvshows)</code>
+            <help>True if the library has tvshows.</help>
+        </item>
+        <item>
+            <code>Library.HasContent(video)</code>
+            <help>True if the library has video content.</help>
+        </item>
+        <item>
+            <code>Library.HasNode(path)</code>
+            <help>True if there the node is present in the library.</help>
+        </item>
+        <item>
+            <code>Library.IsScanning</code>
+            <help>True if the library is being scanned.</help>
+        </item>
+        <item>
+            <code>Library.IsScanningMusic</code>
+            <help>True if the music library is being scanned.</help>
+        </item>
+        <item>
+            <code>Library.IsScanningVideo</code>
+            <help>True if the video library is being scanned.</help>
+        </item>
+        <item>
+            <code>ListItem.ContentAspectVaries</code>
+            <help>True when the selected item's picture changes shape partway through, so that one ratio does not describe all of it. What the other ratios are is at ref ListItem_ContentAspect "ListItem.ContentAspect(n)".</help>
+        </item>
+        <item>
+            <code>ListItem.HasArchive</code>
+            <help>True when the selected channel has a server-side back buffer (PVR)</help>
+        </item>
+        <item>
+            <code>ListItem.HasEpg</code>
+            <help>True when the selected programme has epg info (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.HasRecording</code>
+            <help>True if a given epg tag item currently gets recorded or has been recorded.</help>
+        </item>
+        <item>
+            <code>ListItem.HasReminder</code>
+            <help>True if the item has a reminder set (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.HasReminderRule</code>
+            <help>True if the item was scheduled by a reminder timer rule (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.HasTimer</code>
+            <help>True when a recording timer has been set for the selected programme (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.HasTimerSchedule</code>
+            <help>True if the item was scheduled by a timer rule (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.HasVideoExtras</code>
+            <help>True when the selected item has video extras.</help>
+        </item>
+        <item>
+            <code>ListItem.HasVideoVersions</code>
+            <help>True when the selected item has multiple video versions.</help>
+        </item>
+        <item>
+            <code>ListItem.InProgress</code>
+            <help>True if the EPG event item is currently active (time-wise).</help>
+        </item>
+        <item>
+            <code>ListItem.IsAutoUpdateable</code>
+            <help>True if this add-on can be updated automatically.</help>
+        </item>
+        <item>
+            <code>ListItem.IsBoxset</code>
+            <help>True if the item is part of a boxset album.</help>
+        </item>
+        <item>
+            <code>ListItem.IsCollection</code>
+            <help>True when the current ListItem is a movie set.</help>
+        </item>
+        <item>
+            <code>ListItem.IsDefaultVideoVersionName</code>
+            <help>True when the selected item is a video version with default name.</help>
+        </item>
+        <item>
+            <code>ListItem.IsEncrypted</code>
+            <help>True when the selected programme is encrypted (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.IsFinale</code>
+            <help>True if the item is a finale (for example, a season finale showing on Live TV).</help>
+        </item>
+        <item>
+            <code>ListItem.IsFolder</code>
+            <help>True if the current ListItem is a folder.</help>
+        </item>
+        <item>
+            <code>ListItem.IsLive</code>
+            <help>True if the item is live (for example, a Live TV sports event).</help>
+        </item>
+        <item>
+            <code>ListItem.IsNew</code>
+            <help>True if the item is new (for example, a Live TV show that will be first aired).</help>
+        </item>
+        <item>
+            <code>ListItem.IsParentFolder</code>
+            <help>True if the current list item is the goto parent folder '..'.</help>
+        </item>
+        <item>
+            <code>ListItem.IsPlayable</code>
+            <help>True when the selected programme can be played (PVR)</help>
+        </item>
+        <item>
+            <code>ListItem.IsPlaying</code>
+            <help>True if the current ListItem.* info labels and images are currently Playing media.</help>
+        </item>
+        <item>
+            <code>ListItem.IsPremiere</code>
+            <help>True if the item is a premiere (for example, a Movie first showing or season first on Live TV).</help>
+        </item>
+        <item>
+            <code>ListItem.IsRecording</code>
+            <help>True when the selected programme is being recorded (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.IsResumable</code>
+            <help>True when the current ListItem has been partially played.</help>
+        </item>
+        <item>
+            <code>ListItem.IsSelected</code>
+            <help>True if the current ListItem is selected (f.e. currently playing in playlist window).</help>
+        </item>
+        <item>
+            <code>ListItem.IsStereoscopic</code>
+            <help>True when the selected video is a 3D (stereoscopic) video.</help>
+        </item>
+        <item>
+            <code>ListItem.IsVideoExtra</code>
+            <help>True when the selected item is a video extra.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.HasUpdate)</code>
+            <help>True when there's an update available for the selected addon.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.IsBinary)</code>
+            <help>True if this add-on is a binary addon.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.IsEnabled)</code>
+            <help>True when the selected addon is enabled (for use in the addon info dialog only).</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.IsFromOfficialRepo)</code>
+            <help>True if this add-on is from an official repository.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.IsInstalled)</code>
+            <help>True when the selected addon is installed (for use in the addon info dialog only).</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.IsUpdate)</code>
+            <help>True if this add-on is a valid update of an installed outdated add-on.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(Addon.Orphaned)</code>
+            <help>True if the Addon is orphanad.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(DateLabel)</code>
+            <help>True if the item is a date label, returns false if the item is a time label.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(isbookmark)</code>
+            <help>True if the item is a bookmark.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(ischapter)</code>
+            <help>True if the item is a chapter.</help>
+        </item>
+        <item>
+            <code>ListItem.Property(IsSpecial)</code>
+            <help>True if the current Season/Episode is a Special.</help>
+        </item>
+        <item>
+            <code>ListItem.TimerHasConflict</code>
+            <help>True if the item has a timer and it won't be recorded because of a conflict (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.TimerHasError</code>
+            <help>True if the item has a timer and it won't be recorded because of an error (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.TimerIsActive</code>
+            <help>True if the item has a timer that will be recorded, i.e. the timer is enabled (PVR).</help>
+        </item>
+        <item>
+            <code>ListItem.TotalDiscs</code>
+            <help>The total number of discs belonging to an album.</help>
+        </item>
+        <item>
+            <code>MusicPartyMode.Enabled</code>
+            <help>True if Party Mode is enabled.</help>
+        </item>
+        <item>
+            <code>musicplayer.content</code>
+            <help>Undocumented in Kodi.</help>
+        </item>
+        <item>
+            <code>MusicPlayer.Exists(relative,position)</code>
+            <help>True if the currently playing playlist has a song queued at the given position.</help>
+        </item>
+        <item>
+            <code>MusicPlayer.HasNext</code>
+            <help>True if the music player has a next song queued in the Playlist.</help>
+        </item>
+        <item>
+            <code>MusicPlayer.HasPrevious</code>
+            <help>True if the music player has a a Previous Song in the Playlist.</help>
+        </item>
+        <item>
+            <code>MusicPlayer.IsMultiDisc</code>
+            <help>Returns true if the album currently playing has more than one disc.</help>
+        </item>
+        <item>
+            <code>MusicPlayer.Offset(number).Exists</code>
+            <help>True if the music players playlist has a song queued in position (number).</help>
+        </item>
+        <item>
+            <code>MusicPlayer.PlaylistPlaying</code>
+            <help>True if a playlist is currently playing.</help>
+        </item>
+        <item>
+            <code>Network.IsDHCP</code>
+            <help>True if the network type is DHCP.</help>
+        </item>
+        <item>
+            <code>no</code>
+            <help>same as false.</help>
+        </item>
+        <item>
+            <code>Player.Caching</code>
+            <help>True if the player is current re-caching data (internet based video playback).</help>
+        </item>
+        <item>
+            <code>Player.ChannelPreviewActive</code>
+            <help>True if PVR channel preview is active (used channel tag different from played tag)</help>
+        </item>
+        <item>
+            <code>Player.Forwarding</code>
+            <help>True if the player is fast forwarding.</help>
+        </item>
+        <item>
+            <code>Player.Forwarding16x</code>
+            <help>True if the player is fast forwarding at 16x.</help>
+        </item>
+        <item>
+            <code>Player.Forwarding2x</code>
+            <help>True if the player is fast forwarding at 2x.</help>
+        </item>
+        <item>
+            <code>Player.Forwarding32x</code>
+            <help>True if the player is fast forwarding at 32x.</help>
+        </item>
+        <item>
+            <code>Player.Forwarding4x</code>
+            <help>True if the player is fast forwarding at 4x.</help>
+        </item>
+        <item>
+            <code>Player.Forwarding8x</code>
+            <help>True if the player is fast forwarding at 8x.</help>
+        </item>
+        <item>
+            <code>Player.FrameAdvance</code>
+            <help>True if player is in frame advance mode.</help>
+        </item>
+        <item>
+            <code>Player.HasAudio</code>
+            <help>True if the player has an audio file.</help>
+        </item>
+        <item>
+            <code>Player.HasBookmarks</code>
+            <help>True if the item being played has bookmarks, False otherwise</help>
+        </item>
+        <item>
+            <code>Player.HasDuration</code>
+            <help>True if Media is not a true stream.</help>
+        </item>
+        <item>
+            <code>Player.HasGame</code>
+            <help>True if the player has a game file (RETROPLAYER).</help>
+        </item>
+        <item>
+            <code>Player.HasMedia</code>
+            <help>True if the player has an audio or video file.</help>
+        </item>
+        <item>
+            <code>Player.HasPerformedSeek(interval)</code>
+            <help>True if the Player has performed a seek operation in the last provided second `interval`, False otherwise.</help>
+        </item>
+        <item>
+            <code>Player.HasPrograms</code>
+            <help>True if the media file being played has programs, i.e. groups of streams.</help>
+        </item>
+        <item>
+            <code>Player.HasResolutions</code>
+            <help>True if the player is allowed to switch resolution and refresh rate (i.e. if whitelist modes are configured in Kodi's System/Display settings)</help>
+        </item>
+        <item>
+            <code>Player.HasSceneMarkers</code>
+            <help>True if the item being played has scene markers, False otherwise</help>
+        </item>
+        <item>
+            <code>Player.HasVideo</code>
+            <help>True if the player has a video file.</help>
+        </item>
+        <item>
+            <code>Player.IsExternal</code>
+            <help>True if the playing player is an external player, False otherwise</help>
+        </item>
+        <item>
+            <code>Player.IsInternetStream</code>
+            <help>True if the player is playing an internet stream.</help>
+        </item>
+        <item>
+            <code>Player.IsLive</code>
+            <help>True if the inputstream of the player is a live stream (a.k.a. real time stream), False otherwise</help>
+        </item>
+        <item>
+            <code>Player.IsRemote</code>
+            <help>True if the playing player is a remote player (e.g. UPnP), False otherwise</help>
+        </item>
+        <item>
+            <code>Player.IsTempo</code>
+            <help>True if player has tempo (i.e. is playing with a playback speed higher or lower than normal playback speed)</help>
+        </item>
+        <item>
+            <code>Player.Muted</code>
+            <help>True if the volume is muted.</help>
+        </item>
+        <item>
+            <code>Player.Passthrough</code>
+            <help>True if the player is using audio passthrough.</help>
+        </item>
+        <item>
+            <code>Player.Paused</code>
+            <help>True if the player is paused.</help>
+        </item>
+        <item>
+            <code>Player.PauseEnabled</code>
+            <help>True if played stream is paused.</help>
+        </item>
+        <item>
+            <code>Player.Playing</code>
+            <help>True if the player is currently playing (i.e. not ffwding, rewinding or paused.)</help>
+        </item>
+        <item>
+            <code>Player.Process(videohwdecoder)</code>
+            <help>True if the currently playing video is decoded in hardware.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding</code>
+            <help>True if the player is rewinding.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding16x</code>
+            <help>True if the player is rewinding at 16x.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding2x</code>
+            <help>True if the player is rewinding at 2x.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding32x</code>
+            <help>True if the player is rewinding at 32x.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding4x</code>
+            <help>True if the player is rewinding at 4x.</help>
+        </item>
+        <item>
+            <code>Player.Rewinding8x</code>
+            <help>True if the player is rewinding at 8x.</help>
+        </item>
+        <item>
+            <code>Player.Seekbar</code>
+            <help>The percentage of one seek to other position.</help>
+        </item>
+        <item>
+            <code>Player.SeekEnabled</code>
+            <help>True if seek on playing is enabled.</help>
+        </item>
+        <item>
+            <code>Player.Seeking</code>
+            <help>True if a seek is in progress.</help>
+        </item>
+        <item>
+            <code>Player.ShowInfo</code>
+            <help>True if the user has requested the song info to show (occurs in visualisation fullscreen and slideshow).</help>
+        </item>
+        <item>
+            <code>Player.ShowTime</code>
+            <help>True if the user has requested the time to show (occurs in video fullscreen).</help>
+        </item>
+        <item>
+            <code>Player.TempoEnabled</code>
+            <help>True if player supports tempo (i.e. speed up/down normal playback speed)</help>
+        </item>
+        <item>
+            <code>Player.WaitingForAudio</code>
+            <help>True while playback is held at its start for the audio device downstream to lock on to a new audio format.</help>
+        </item>
+        <item>
+            <code>Playlist.IsRandom</code>
+            <help>True if the player is in random mode.</help>
+        </item>
+        <item>
+            <code>Playlist.IsRepeat</code>
+            <help>True if the player is in repeat all mode.</help>
+        </item>
+        <item>
+            <code>Playlist.IsRepeatOne</code>
+            <help>True if the player is in repeat one mode.</help>
+        </item>
+        <item>
+            <code>PVR.ActStreamIsEncrypted</code>
+            <help>True when channel is encrypted on source.</help>
+        </item>
+        <item>
+            <code>PVR.CanRecordPlayingChannel</code>
+            <help>True if PVR is currently playing a channel and if this channel can be recorded.</help>
+        </item>
+        <item>
+            <code>PVR.HasNonRecordingRadioTimer</code>
+            <help>True if there are radio timers present who currently not do recording.</help>
+        </item>
+        <item>
+            <code>PVR.HasNonRecordingTimer</code>
+            <help>True if there are timers present who currently not do recording.</help>
+        </item>
+        <item>
+            <code>PVR.HasNonRecordingTVTimer</code>
+            <help>True if there are tv timers present who currently not do recording.</help>
+        </item>
+        <item>
+            <code>PVR.HasRadioChannels</code>
+            <help>True if there are radio channels available.</help>
+        </item>
+        <item>
+            <code>PVR.HasRadioTimer</code>
+            <help>True if at least one radio timer is active.</help>
+        </item>
+        <item>
+            <code>PVR.HasTimer</code>
+            <help>True when a recording timer is active.</help>
+        </item>
+        <item>
+            <code>PVR.HasTVChannels</code>
+            <help>True if there are TV channels available.</help>
+        </item>
+        <item>
+            <code>PVR.HasTVTimer</code>
+            <help>True if at least one tv timer is active.</help>
+        </item>
+        <item>
+            <code>PVR.IsPlayingActiveRecording</code>
+            <help>True if PVR is currently playing an in progress recording.</help>
+        </item>
+        <item>
+            <code>PVR.IsPlayingEpgTag</code>
+            <help>True when an epg tag is being watched.</help>
+        </item>
+        <item>
+            <code>PVR.IsPlayingRadio</code>
+            <help>True when live radio is being listened to.</help>
+        </item>
+        <item>
+            <code>PVR.IsPlayingRecording</code>
+            <help>True when a recording is being watched.</help>
+        </item>
+        <item>
+            <code>PVR.IsPlayingTV</code>
+            <help>True when live tv is being watched.</help>
+        </item>
+        <item>
+            <code>PVR.IsRecording</code>
+            <help>True when the system is recording a tv or radio programme.</help>
+        </item>
+        <item>
+            <code>PVR.IsRecordingPlayingChannel</code>
+            <help>True if PVR is currently playing a channel and if this channel is currently recorded.</help>
+        </item>
+        <item>
+            <code>PVR.IsRecordingRadio</code>
+            <help>True when the system is recording a radio programme.</help>
+        </item>
+        <item>
+            <code>PVR.IsRecordingTV</code>
+            <help>True when the system is recording a tv programme.</help>
+        </item>
+        <item>
+            <code>PVR.IsTimeShift</code>
+            <help>True when for channel is timeshift available.</help>
+        </item>
+        <item>
+            <code>PVR.NextTimer</code>
+            <help>The next timer date.</help>
+        </item>
+        <item>
+            <code>RDS.HasHotline</code>
+            <help>True if a hotline phone number is present.</help>
+        </item>
+        <item>
+            <code>RDS.HasRadioText</code>
+            <help>True if RDS contains also RadioText.</help>
+        </item>
+        <item>
+            <code>RDS.HasRadioTextPlus</code>
+            <help>True if RDS with RadioText contains also the plus information.</help>
+        </item>
+        <item>
+            <code>RDS.HasRds</code>
+            <help>True if RDS is present.</help>
+        </item>
+        <item>
+            <code>RDS.HasStudio</code>
+            <help>True if a studio name is present.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.AchievementsHardcore</code>
+            <help>True if achievements are being earned in hardcore mode, False otherwise.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.AchievementsLoggedIn</code>
+            <help>True if logged in to RetroAchievements, False otherwise.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.DiscEjected</code>
+            <help>True if the game's disc is ejected (tray is open), False if the game isn't disc-based or the tray is closed.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.EmptyTray</code>
+            <help>True if the selected disc state is "No disc", False if a disc is selected or the game isn't disc-based.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.HasCheats</code>
+            <help>True if at least one exact filename match was discovered among the cheat packs for the currently-playing game, False otherwise. Multiple matching packs count before selection, as does a matching pack containing no usable cheat entries. Use `RetroPlayer.SupportsCheats` to check the game client's cheat API capability independently of file matches.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.SupportsCheats</code>
+            <help>True if the currently-playing game client implements the cheat API, False otherwise. This is independent of whether a matching cheat file exists and controls the Cheats OSD item's visibility. Use `RetroPlayer.HasCheats` to check for discovered matching cheat files.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.SupportsEject</code>
+            <help>True if the game's disc can be ejected, False if the game isn't disc-based or doesn't support ejecting the disc.</help>
+        </item>
+        <item>
+            <code>RetroPlayer.SupportsSavestates</code>
+            <help>True if the currently-playing game client can save the game's state, False otherwise. This controls the Save / Load OSD item's visibility.</help>
+        </item>
+        <item>
+            <code>Skin.HasSetting(setting)</code>
+            <help>True if the requested skin setting is true, false otherwise.</help>
+        </item>
+        <item>
+            <code>Skin.HasTheme(theme)</code>
+            <help>True if the requested theme is enabled, false otherwise.</help>
+        </item>
+        <item>
+            <code>Skin.String(setting[,value])</code>
+            <help>True if the setting value equals the provided value, false otherwise.</help>
+        </item>
+        <item>
+            <code>Skin.TimerIsRunning(timer)</code>
+            <help>True if the given `timer` is active, false otherwise.</help>
+        </item>
+        <item>
+            <code>Slideshow.IsActive</code>
+            <help>True if the picture slideshow is running.</help>
+        </item>
+        <item>
+            <code>Slideshow.IsPaused</code>
+            <help>True if the picture slideshow is paused.</help>
+        </item>
+        <item>
+            <code>Slideshow.IsRandom</code>
+            <help>True if the picture slideshow is in random mode.</help>
+        </item>
+        <item>
+            <code>Slideshow.IsVideo</code>
+            <help>True if the picture slideshow is playing a video.</help>
+        </item>
+        <item>
+            <code>String.Contains(info,substring)</code>
+            <help>True if the info contains the given substring.</help>
+        </item>
+        <item>
+            <code>String.EndsWith(info,substring)</code>
+            <help>True if the info ends with the given substring.</help>
+        </item>
+        <item>
+            <code>String.IsEmpty(info)</code>
+            <help>True if the info is empty.</help>
+        </item>
+        <item>
+            <code>String.IsEqual(info,string)</code>
+            <help>True if the info is equal to the given string.</help>
+        </item>
+        <item>
+            <code>String.StartsWith(info,substring)</code>
+            <help>True if the info starts with the given substring.</help>
+        </item>
+        <item>
+            <code>System.AddonIsEnabled(id)</code>
+            <help>True if the specified addon is enabled on the system.</help>
+        </item>
+        <item>
+            <code>System.AlarmLessOrEqual(alarmname,seconds)</code>
+            <help>True if the alarm with `alarmname` has less or equal to `seconds` left.</help>
+        </item>
+        <item>
+            <code>System.CanHibernate</code>
+            <help>True if Kodi can hibernate the system.</help>
+        </item>
+        <item>
+            <code>System.CanPowerDown</code>
+            <help>True if Kodi can powerdown the system.</help>
+        </item>
+        <item>
+            <code>System.CanReboot</code>
+            <help>True if Kodi can reboot the system.</help>
+        </item>
+        <item>
+            <code>System.CanSuspend</code>
+            <help>True if Kodi can suspend the system.</help>
+        </item>
+        <item>
+            <code>System.Date(startDate[,endDate])</code>
+            <help>True if the current system date is &gt;= `startDate` and &lt; `endDate` (if defined).</help>
+        </item>
+        <item>
+            <code>System.DPMSActive</code>
+            <help>True if DPMS (VESA Display Power Management Signaling) mode is active.</help>
+        </item>
+        <item>
+            <code>System.DVDReady</code>
+            <help>True if the disc is ready to use.</help>
+        </item>
+        <item>
+            <code>System.GetBool(boolean)</code>
+            <help>The value of any standard system boolean setting.</help>
+        </item>
+        <item>
+            <code>System.HasActiveModalDialog</code>
+            <help>True if a modal dialog is active.</help>
+        </item>
+        <item>
+            <code>System.HasAddon(id)</code>
+            <help>True if the specified addon is installed on the system.</help>
+        </item>
+        <item>
+            <code>System.HasAlarm(alarm)</code>
+            <help>True if the system has the `alarm` alarm set.</help>
+        </item>
+        <item>
+            <code>System.HasCMS</code>
+            <help>True if colour management is supported from Kodi.</help>
+        </item>
+        <item>
+            <code>System.HasCoreId(id)</code>
+            <help>True if the CPU core with the given 'id' exists.</help>
+        </item>
+        <item>
+            <code>System.HasHiddenInput</code>
+            <help>True when to osd keyboard/numeric dialog requests a password/pincode.</help>
+        </item>
+        <item>
+            <code>System.HasLocks</code>
+            <help>True if the system has an active lock mode.</help>
+        </item>
+        <item>
+            <code>System.HasLoginScreen</code>
+            <help>True if the profile login screen is enabled.</help>
+        </item>
+        <item>
+            <code>System.HasMediaAudioCD</code>
+            <help>True if there is an audio CD in the optical drive. False if no drive available, empty drive or other medium.</help>
+        </item>
+        <item>
+            <code>System.HasMediaBlurayPlaylist</code>
+            <help>True if there is a bluray in the drive that has been played before. False if no drive available, empty drive, other medium or new bluray.</help>
+        </item>
+        <item>
+            <code>System.HasMediadvd</code>
+            <help>True if there is a CD or DVD in the DVD-ROM drive.</help>
+        </item>
+        <item>
+            <code>System.HasNetwork</code>
+            <help>True if the Kodi host has a network available.</help>
+        </item>
+        <item>
+            <code>System.HasPVR</code>
+            <help>True if PVR is supported from Kodi.</help>
+        </item>
+        <item>
+            <code>System.HasPVRAddon</code>
+            <help>True if at least one pvr client addon is installed and enabled.</help>
+        </item>
+        <item>
+            <code>System.HasShutdown</code>
+            <help>True if Kodi can shutdown the system.</help>
+        </item>
+        <item>
+            <code>System.HasVisibleModalDialog</code>
+            <help>True if a modal dialog is visible.</help>
+        </item>
+        <item>
+            <code>System.IdleShutdownInhibited</code>
+            <help>True when shutdown on idle is disabled.</help>
+        </item>
+        <item>
+            <code>System.IdleTime(time)</code>
+            <help>True if Kodi has had no input for `time` amount of seconds.</help>
+        </item>
+        <item>
+            <code>System.InternetState</code>
+            <help>The internet state: connected or not connected.</help>
+        </item>
+        <item>
+            <code>System.IsFullscreen</code>
+            <help>True if Kodi is running fullscreen.</help>
+        </item>
+        <item>
+            <code>system.isinhibit</code>
+            <help>Undocumented in Kodi.</help>
+        </item>
+        <item>
+            <code>System.IsMaster</code>
+            <help>True if the system is in master mode.</help>
+        </item>
+        <item>
+            <code>System.IsRTL</code>
+            <help>True if the interface language is written right to left (e.g. Hebrew, Arabic, Persian).</help>
+        </item>
+        <item>
+            <code>System.IsScreensaverInhibited</code>
+            <help>True when screensaver on idle is disabled.</help>
+        </item>
+        <item>
+            <code>System.IsStandalone</code>
+            <help>True if Kodi is running in standalone mode.</help>
+        </item>
+        <item>
+            <code>System.LoggedOn</code>
+            <help>True if a user is currently logged on under a profile.</help>
+        </item>
+        <item>
+            <code>System.Platform.Android</code>
+            <help>True if Kodi is running on an android device.</help>
+        </item>
+        <item>
+            <code>System.Platform.Darwin</code>
+            <help>True if Kodi is running on an OSX or IOS system.</help>
+        </item>
+        <item>
+            <code>System.Platform.IOS</code>
+            <help>True if Kodi is running on an IOS device.</help>
+        </item>
+        <item>
+            <code>System.Platform.Linux</code>
+            <help>True if Kodi is running on a linux/unix based computer.</help>
+        </item>
+        <item>
+            <code>System.Platform.OSX</code>
+            <help>True if Kodi is running on an OSX based computer.</help>
+        </item>
+        <item>
+            <code>System.Platform.TVOS</code>
+            <help>True if Kodi is running on a tvOS device.</help>
+        </item>
+        <item>
+            <code>System.Platform.UWP</code>
+            <help>True if Kodi is running on Universal Windows Platform (UWP).</help>
+        </item>
+        <item>
+            <code>System.Platform.WebOS</code>
+            <help>True if Kodi is running on a WebOS device.</help>
+        </item>
+        <item>
+            <code>System.Platform.Windows</code>
+            <help>True if Kodi is running on a windows based computer.</help>
+        </item>
+        <item>
+            <code>System.ScreenSaverActive</code>
+            <help>True if ScreenSaver is active.</help>
+        </item>
+        <item>
+            <code>System.Setting(hideunwatchedepisodethumbs)</code>
+            <help>True if 'hide unwatched episode setting is enabled', False otherwise.</help>
+        </item>
+        <item>
+            <code>System.Setting(hidewatched)</code>
+            <help>True if 'hide watched items' is selected.</help>
+        </item>
+        <item>
+            <code>System.ShowExitButton</code>
+            <help>True if the exit button should be shown (configurable via advanced settings).</help>
+        </item>
+        <item>
+            <code>System.SupportsCPUUsage</code>
+            <help>True if the system can provide CPU usage information.</help>
+        </item>
+        <item>
+            <code>System.Time(startTime[,endTime])</code>
+            <help>True if the current system time is &gt;= `startTime` and &lt; `endTime` (if defined).</help>
+        </item>
+        <item>
+            <code>System.TrayOpen</code>
+            <help>True if the disc tray is open.</help>
+        </item>
+        <item>
+            <code>true</code>
+            <help>Always evaluates to true.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.CanResumeLiveTV</code>
+            <help>True if a in-progress PVR recording is playing an the respective live TV channel is available.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.Content(parameter)</code>
+            <help>True if the current Video you are playing is contained in corresponding Video Library sections. The following values are accepted: - &lt;b&gt;files&lt;/b&gt; - &lt;b&gt;movies&lt;/b&gt; - &lt;b&gt;episodes&lt;/b&gt; - &lt;b&gt;musicvideos&lt;/b&gt; - &lt;b&gt;livetv&lt;/b&gt;</help>
+        </item>
+        <item>
+            <code>VideoPlayer.ContentAspectVaries</code>
+            <help>True when the currently playing title's picture changes shape partway through, so that one ratio does not describe all of it. What the other ratios are is at ref VideoPlayer_ContentAspect "VideoPlayer.ContentAspect(n)".</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasEpg</code>
+            <help>True if epg information is available for the currently playing programme (PVR).</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasInfo</code>
+            <help>True if the current playing video has information from the library or from a plugin (eg director/plot etc.)</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasMenu</code>
+            <help>True if the video player has a menu (ie is playing a DVD).</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasSubtitles</code>
+            <help>True if there are subtitles available for video.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasTeletext</code>
+            <help>True if teletext is usable on played TV channel.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.HasVideoVersions</code>
+            <help>True when the played item has multiple video versions.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.IsFullscreen</code>
+            <help>True if the video player is in fullscreen mode.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.IsStereoscopic</code>
+            <help>True when the currently playing video is a 3D (stereoscopic) video.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.SubtitlesEnabled</code>
+            <help>True if subtitles are turned on for video.</help>
+        </item>
+        <item>
+            <code>VideoPlayer.UsingOverlays</code>
+            <help>True if the video player is using the hardware overlays render method.</help>
+        </item>
+        <item>
+            <code>Visualisation.Enabled</code>
+            <help>True if any visualisation has been set in settings (so not None).</help>
+        </item>
+        <item>
+            <code>Visualisation.HasPresets</code>
+            <help>True if the visualisation has built in presets.</help>
+        </item>
+        <item>
+            <code>Visualisation.Locked</code>
+            <help>True if the current visualisation preset is locked (e.g. in Milkdrop).</help>
+        </item>
+        <item>
+            <code>Weather.IsFetched</code>
+            <help>True if the weather data has been downloaded.</help>
+        </item>
+        <item>
+            <code>Weather.IsUpdating</code>
+            <help>True if weather data are currently updating.</help>
+        </item>
+        <item>
+            <code>Window.Is(window)</code>
+            <help>True if the window with the given name is the window which is currently rendered.</help>
+        </item>
+        <item>
+            <code>Window.IsActive(window)</code>
+            <help>True if the window with id or title _window_ is active</help>
+        </item>
+        <item>
+            <code>Window.IsDialogTopmost(dialog)</code>
+            <help>True if the dialog with id or title _dialog_ is on top of the dialog stack.</help>
+        </item>
+        <item>
+            <code>Window.IsMedia</code>
+            <help>True if this window is a media window (programs, music, video, scripts, pictures)</help>
+        </item>
+        <item>
+            <code>Window.IsModalDialogTopmost(dialog)</code>
+            <help>True if the dialog with id or title _dialog_ is on top of the modal dialog stack</help>
+        </item>
+        <item>
+            <code>Window.IsTopmost(window)</code>
+            <help>True if the window with id or title _window_ is on top of the window stack.</help>
+        </item>
+        <item>
+            <code>Window.IsVisible(window)</code>
+            <help>True if the window is visible</help>
+        </item>
+        <item>
+            <code>Window.Next(window)</code>
+            <help>True if the window with id or title _window_ is being moved to.</help>
+        </item>
+        <item>
+            <code>Window.Previous(window)</code>
+            <help>True if the window with id or title _window_ is being moved from.</help>
+        </item>
+        <item>
+            <code>yes</code>
+            <help>same as true.</help>
+        </item>
+    </conditions>
+</root>

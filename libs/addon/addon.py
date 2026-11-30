@@ -23,10 +23,13 @@ SETTINGS_FILE = 'kodidevkit.sublime-settings'
 class Addon:
     """A Kodi addon: addon.xml metadata, language files, xml folders."""
 
-    # github_ref syntax is parsed by scripts/refresh.py _resolve_ref
     RELEASES = [
-        {"name": "omega", "gui_version": "5.17.0", "gui_abi": "5.17.0", "github_ref": "release:21.*-Omega"},
-        {"name": "piers", "gui_version": "5.18.0", "gui_abi": "5.17.0", "github_ref": "branch:Piers"},
+        {"name": "omega", "label": "Kodi Omega", "gui_version": "5.17.0", "gui_abi": "5.17.0",
+         "github_ref": "release:21.*-Omega"},
+        {"name": "piers", "label": "Kodi Piers", "gui_version": "5.18.0", "gui_abi": "5.17.0",
+         "github_ref": "branch:Piers"},
+        {"name": "q", "label": "Kodi 23 (Q)", "gui_version": "5.19.0", "gui_abi": "5.17.0",
+         "github_ref": "branch:master", "development": True},
     ]
 
     LANG_START_ID = 32000
@@ -73,12 +76,22 @@ class Addon:
         """Release addon.xml implies; None here, only a skin's xbmc.gui version can tell."""
         return None
 
+    @classmethod
+    def newest_release(cls) -> str:
+        """Name of the newest release out of development, the target when nothing names one."""
+        return next(item["name"] for item in reversed(cls.RELEASES) if not item.get("development"))
+
+    @classmethod
+    def release_label(cls, name: str) -> str:
+        """Release as messages and menus name it, such as Kodi Piers; an unknown one as given."""
+        return next((item["label"] for item in cls.RELEASES if item["name"] == name), name)
+
     def _resolve_release(self) -> str:
-        """Kodi release to target: the setting, else addon.xml, else newest; a bad setting noted."""
+        """Kodi release to target: setting, else addon.xml, else newest_release(); bad one noted."""
         override = str(self.settings.get("kodi_release") or "").strip().lower()
         if override and any(item["name"] == override for item in self.RELEASES):
             return override
-        release = self._release_from_addon_xml() or self.RELEASES[-1]["name"]
+        release = self._release_from_addon_xml() or self.newest_release()
         if override:
             self.add_notice(f"Unknown kodi_release '{override}', checked against {release} instead; "
                             f"known: {', '.join(item['name'] for item in self.RELEASES)}")

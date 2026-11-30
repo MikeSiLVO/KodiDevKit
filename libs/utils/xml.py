@@ -311,8 +311,8 @@ def _check_tag_balance(xml_file):
                 type_attr = _extract_type_attr(text, j, k)
                 if stack and stack[-1][0] == "control" and stack[-1][2]:
                     top_type = stack[-1][2]
-                    # only a group or grouplist nests controls
-                    if top_type not in ("group", "grouplist"):
+                    # only the group types nest controls
+                    if top_type not in ("group", "grouplist", "groupmask"):
                         return {
                             "message": f"Unclosed <control type=\"{top_type}\">",
                             "line": stack[-1][1],

@@ -45,7 +45,9 @@ Results open in a read-only results view grouped by file; double-click a line (o
 
 ## Kodi release
 
-Validation targets the release the skin declares in `addon.xml` via `<import addon="xbmc.gui">`: gui 5.17.0 is Omega, 5.18.0 is Piers. The `kodi_release` setting overrides the detected value.
+Validation targets the release the skin declares in `addon.xml` via `<import addon="xbmc.gui">`: gui 5.17.0 is Omega, 5.18.0 is Piers, 5.19.0 is Kodi 23 (Q). The `kodi_release` setting overrides the detected value.
+
+Kodi 23 (Q) is still in development. Its data follows Kodi's development branch, so its results can change from one KodiDevKit release to the next, and it is never picked unless the skin's `xbmc.gui` import or `kodi_release` names it.
 
 The release picks the control schema, the window table, the builtin and boolean-condition completions, and the bundled `colors.xml` / `strings.po`, so anything Kodi added in a later release is an error on an older skin.
 
@@ -61,6 +63,16 @@ Piers-only skinning so far:
 | Stream-select dialogs | `dialogselectvideo` (12300), `dialogselectaudio` (12301), `dialogselectsubtitle` (12302); `selectvideoversion` and `selectvideoextra` are gone |
 | PVR providers, game disc manager | `tvproviders` (10712), `radioproviders` (10713), `gamediscmanager` (10832) |
 | New boolean conditions | `Player.IsLive`, `RetroPlayer.AchievementsLoggedIn`, `RetroPlayer.DiscEjected`, `RetroPlayer.EmptyTray`, `RetroPlayer.SupportsEject`, `RetroPlayer.SupportsSavestates` |
+
+Kodi 23 (Q)-only skinning so far:
+
+| Feature | Surface |
+|---------|---------|
+| Masked groups | `groupmask` control, which takes the same tags as `group` |
+| Texture loading | `mipmap` and `subpixel` attributes on every texture tag |
+| Content aspect | `VideoPlayer.` and `ListItem.` `ContentAspect`, `ContentAspectName`, `ContentAspectCount`, `ContentAspectSource`, `ContentAspectVaries`, `VideoAspectName` |
+| New infolabels and conditions | `Player.WaitingForAudio`, `Player.WaitingForAudioRemaining`, `System.IsRTL`, `RetroPlayer.LeaderboardTrackerTitle` |
+| Screen alignment window | `screenalignment` (10023) |
 
 ## Validators
 

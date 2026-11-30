@@ -209,6 +209,21 @@ class TestControlTemplateSemantics(unittest.TestCase):
         self.assertEqual(self._issues(controls, "omega"), [])
         self.assertEqual([i["rule"] for i in self._issues(controls, "piers")], ["xml.invalid-tag"])
 
+    def test_groupmask_on_q_only(self):
+        """Q loads a groupmask with its child controls; Piers knows no such type."""
+        controls = ('<control type="groupmask"><defaultcontrol>2</defaultcontrol>'
+                    '<control type="button" id="2"><label>x</label></control></control>')
+        self.assertEqual(self._issues(controls, "q"), [])
+        self.assertEqual([i["rule"] for i in self._issues(controls, "piers")], ["xml.invalid-control-type"])
+
+    def test_texture_mipmap_and_subpixel_on_q_only(self):
+        """Q reads texture mipmap and subpixel, on only for "true"; Piers ignores both."""
+        controls = '<control type="image"><texture mipmap="true" subpixel="true">a.png</texture></control>'
+        self.assertEqual(self._issues(controls, "q"), [])
+        self.assertEqual([i["rule"] for i in self._issues(controls, "piers")], ["xml.invalid-attr"] * 2)
+        controls = '<control type="image"><texture mipmap="yes">a.png</texture></control>'
+        self.assertEqual([i["rule"] for i in self._issues(controls, "q")], ["xml.misread-bool"])
+
     def test_gamecontrollerlist_align(self):
         """Gamecontrollerlist takes the label alignment in its constructor."""
         self._assert_clean("""

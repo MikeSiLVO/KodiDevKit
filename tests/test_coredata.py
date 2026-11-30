@@ -65,7 +65,7 @@ class TestBundledReferences(unittest.TestCase):
 
     def test_snapshot_matches_skin_target_release(self):
         """Each skin gets the snapshot for the release its xbmc.gui import targets."""
-        for gui_version, expected in [("5.17.0", "omega"), ("5.18.0", "piers")]:
+        for gui_version, expected in [("5.17.0", "omega"), ("5.18.0", "piers"), ("5.19.0", "q")]:
             with tempfile.TemporaryDirectory() as tmp:
                 skin = make_skin(tmp, gui_version)
                 self.assertEqual(skin.api_version, expected)
@@ -137,10 +137,10 @@ class TestReleaseOverride(unittest.TestCase):
                 f.write(ADDON_XML.format(gui="5.17.0"))
             skin = Skin(path=tmp, settings={"kodi_release": "nonsuch"})
             self.assertEqual(skin.notices, ["Unknown kodi_release 'nonsuch', checked against omega instead; "
-                                            "known: omega, piers"])
+                                            "known: omega, piers, q"])
 
     def test_addon_without_gui_import_gets_newest_release(self):
-        """Scripts take the newest release; xbmc.python cannot tell releases apart."""
+        """Scripts take the newest release out of development; xbmc.python names no release."""
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "addon.xml"), "w", encoding="utf-8") as f:
                 f.write(
@@ -151,7 +151,13 @@ class TestReleaseOverride(unittest.TestCase):
                     "</addon>"
                 )
             addon = Addon(path=tmp, settings={})
-            self.assertEqual(addon.api_version, Addon.RELEASES[-1]["name"])
+            self.assertEqual(addon.api_version, "piers")
+
+    def test_core_file_fallback_skips_development(self):
+        """With no add-on, the core file comes from Piers' snapshot, not Q's."""
+        path = kodi_colors_xml(None, None)
+        assert path is not None
+        self.assertEqual(os.path.basename(os.path.dirname(path)), "piers")
 
 
 if __name__ == "__main__":
