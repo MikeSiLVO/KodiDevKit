@@ -21,7 +21,7 @@ CATEGORIES = {
     "musicplayer": (["player_times", "musicplayer"], ["content", "genre", "property", "channels"]),
     "videoplayer": (["player_times", "videoplayer"],
                     ["content", "uniqueid", "art", "cast", "castandrole", "writer", "director", "genre",
-                     "nextgenre", "audiochannels"]),
+                     "nextgenre", "audiochannels", "contentaspect", "contentaspectname"]),
     "retroplayer": (["retroplayer"], []),
     "slideshow": (["slideshow"], []),
     "container": (["mediacontainer", "container_bools", "container_ints", "container_str"], ["sortdirection"]),
