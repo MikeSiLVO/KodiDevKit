@@ -327,18 +327,6 @@ class Skin(Addon):
         return os.path.join(self.path, "themes")
 
     @property
-    def primary_lang_folder(self):
-        """First language folder from settings, created on disk if missing."""
-        lang_folders = self.settings.get("language_folders")
-        if not lang_folders:
-            lang_folders = ["resource.language.en_gb"]
-        lang_folder = lang_folders[0]
-        lang_path = os.path.join(self.path, "language", lang_folder)
-        if not os.path.exists(lang_path):
-            os.makedirs(lang_path)
-        return lang_path
-
-    @property
     def default_xml_folder(self):
         """Folder of the <res default="true"> entry in addon.xml, or None."""
         folder = self.root.find(".//res[@default='true']")

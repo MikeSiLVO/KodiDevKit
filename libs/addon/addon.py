@@ -128,12 +128,11 @@ class Addon:
 
     @property
     def primary_lang_folder(self):
-        """First language folder from settings, created on disk if missing."""
+        """First language folder from settings, en_gb when unset, created on disk if missing."""
         lang_folders = self.settings.get("language_folders")
         if not lang_folders:
             lang_folders = ["resource.language.en_gb"]
-        lang_folder = lang_folders[0]
-        lang_path = os.path.join(self.path, "resources", "language", lang_folder)
+        lang_path = os.path.join(self.lang_path, lang_folders[0])
         if not os.path.exists(lang_path):
             os.makedirs(lang_path)
         return lang_path
