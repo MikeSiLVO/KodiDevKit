@@ -44,6 +44,22 @@ _CONTROL_REFS = (
 # an action after one of these runs against a different window than the file it sits in
 _WINDOW_SWITCH = re.compile(r"^\s*(?:Close|Dialog\.Close|ActivateWindow|ReplaceWindow|Action\(\s*(?:back|close"
                             r"|previousmenu)\s*\))\b", re.I)
+_CONTROL_CONTEXT = {'isvisible': 'Control.IsVisible', 'hasfocus': 'Control.HasFocus'}
+_CONTROL_TAGS = frozenset({
+    "button", "edit", "fadelabel", "fixedlist", "group", "grouplist",
+    "image", "label", "list", "mover", "multiimage", "panel", "progress",
+    "radiobutton", "rss", "scrollbar", "selectbutton", "slider",
+    "spincontrol", "spincontrolex", "textbox", "togglebutton",
+    "videowindow", "visualisation", "wraplist", "epggrid", "ranges",
+    "sliderex", "panelcontainer", "gamewindow"
+})
+_VIEW_TYPES = frozenset({'list', 'panel', 'fixedlist', 'wraplist', 'epggrid'})
+_IMAGE_ATTRS = ('diffuse', 'texturefocus', 'texturenofocus')
+# fallback on <label> is text, not an image
+_TEXTURE_ONLY_ATTRS = ('fallback', 'texture', 'thumb', 'icon')
+_IMAGE_ATTR_TAGS = ('texture', 'icon', 'thumb', 'bordertexture')
+_RUNTIME_IMAGE_MARKERS = ('$info[', '$var[', '$escinfo[', '$escvar[', '$param[', '$addon[', '$localize[',
+                          '$number[')
 
 def is_custom_window_file(name):
     """True for a file straight in the xml folder named custom*, which Kodi loads as a window."""
@@ -122,6 +138,167 @@ def _windows_by_include(window_includes):
             if window_file not in windows:
                 windows.append(window_file)
     return by_include
+
+
+def _include_calls(root, file_path):
+    """Yield (name, usage) per include call: its params, file, line and the include it sits in."""
+    for elem in root.iter('include'):
+        if 'content' in elem.attrib:
+            name, params = elem.attrib['content'], get_params(elem, "value")
+        else:
+            name, params = elem.text if (elem.text or "").strip() else None, {}
+        if name:
+            enclosing = next((a.get('name') for a in elem.iterancestors('include') if a.get('name')), None)
+            yield name, {'params': params, 'file': file_path, 'line': getattr(elem, 'sourceline', 0),
+                         'enclosing': enclosing}
+
+
+def _label_ids(element):
+    """Yield (string id, kind) per label the element uses: $LOCALIZE ids, then ids written bare."""
+    values = [element.text or ""] + [v for k, v in element.attrib.items() if not k.startswith("_kdk_")]
+    for value in values:
+        for match in _LOCALIZE_PATTERN.finditer(value):
+            yield match.group(1), element.tag
+    number = (element.text or "").strip()
+    if element.tag in _LABEL_TAGS and number.isascii() and number.isdigit():
+        yield number, element.tag
+    for attr in _LABEL_ATTRS.get(element.tag, ()):
+        value = (element.get(attr) or "").strip()
+        if value.isascii() and value.isdigit():
+            yield value, f"@{attr}"
+
+
+def _reads_as_words(text):
+    """True when label text looks like words to translate, not a file name or a runtime value."""
+    return (len(text) > 2 and not text.endswith(".xml") and text[0].isalpha() and not text.startswith("$")
+            and not any(block in text for block in _LABEL_BLOCK_MARKERS))
+
+
+def _label_texts(element):
+    """Yield (text, where) per label the element writes as words rather than a string id."""
+    text = element.text or ""
+    if element.tag in _LABEL_TAGS and _reads_as_words(text):
+        yield text, f"<{element.tag}>"
+    for attr in _LABEL_ATTRS.get(element.tag, ()):
+        value = (element.get(attr) or "").strip()
+        if attr != "idloc" and _reads_as_words(value):
+            yield value, f"attribute {attr}"
+
+
+def _image_refs(node):
+    """Yield (path, attribute or None) per image the element names: its text, then attributes."""
+    tag_low = node.tag.lower() if isinstance(node.tag, str) else ''
+    if tag_low in TEXTURE_TAGS and node.text:
+        yield node.text.strip(), None
+    for attr in _IMAGE_ATTRS + (_TEXTURE_ONLY_ATTRS if tag_low in _IMAGE_ATTR_TAGS else ()):
+        value = node.attrib.get(attr)
+        if value:
+            yield value.strip(), attr
+
+
+def _is_static_image(image_path):
+    """True when an image path is fixed text the index checks, no runtime value or outside URL."""
+    if not image_path or is_dynamic_expression(image_path):
+        return False
+    # Kodi loads any other URL as written, outside the skin
+    if "://" in image_path and not image_path.startswith('special://skin/'):
+        return False
+    low = image_path.lower()
+    return not any(marker in low for marker in _RUNTIME_IMAGE_MARKERS)
+
+
+def _skin_relative(image_path):
+    """Image reference as a path within the skin folder; None for a full path outside it."""
+    v = (image_path or "").strip().replace("\\", "/")
+    # Kodi loads a full path as written, outside the skin
+    if v.startswith("/") or re.match(r"^[A-Za-z]:/", v):
+        return None
+    if v.startswith("special://skin/"):
+        return v[len("special://skin/"):].lstrip("/")
+    while v.startswith("./"):
+        v = v[2:]
+    return "media/" + v
+
+
+class _SkinFiles:
+    """The skin's files on disk and its Textures.xbt names, which tell where an image resolves."""
+
+    def __init__(self, skin_path):
+        self.exact = set()
+        self.by_casefold = {}
+        self.by_basename = {}
+        for dirpath, _, files in os.walk(skin_path):
+            for filename in files:
+                rel_path = os.path.relpath(os.path.join(dirpath, filename), skin_path).replace("\\", "/")
+                self.exact.add(rel_path)
+                self.by_casefold.setdefault(rel_path.casefold(), rel_path)
+                self.by_basename.setdefault(filename.casefold(), set()).add(rel_path)
+        logger.info(f"  -> Indexed {len(self.exact)} files in media directories")
+        self.media_dir = os.path.join(skin_path, "media")
+        self.xbt_path = os.path.join(self.media_dir, "Textures.xbt")
+        self.xbt_names = read_xbt_names(self.xbt_path) if os.path.isfile(self.xbt_path) else None
+        self.loose_media = any(p.startswith("media/") and not p.lower().endswith(".xbt") for p in self.exact)
+
+    def bundle_faults(self):
+        """Bundles lying beside loose media, then bundles that cannot be read, each sorted."""
+        names = os.listdir(self.media_dir) if os.path.isdir(self.media_dir) else []
+        paths = [os.path.join(self.media_dir, f) for f in names if f.lower().endswith(".xbt")]
+        bundles = {p: self.xbt_names if p == self.xbt_path else read_xbt_names(p) for p in paths}
+        return (sorted(p for p, n in bundles.items() if n is not None and self.loose_media),
+                sorted(p for p, n in bundles.items() if n is None))
+
+    def classify(self, val_norm, bundled):
+        """Classify a skin-relative image path, with the on-disk name or candidates it points at."""
+        if val_norm is None:
+            return "external", None
+        # bundles are searched by the name as written, which no special://skin/ path matches
+        in_xbt = bundled and self.xbt_names is not None and val_norm[len("media/"):].lower() in self.xbt_names
+        if bundled and self.xbt_names is not None and not self.loose_media:
+            return ("exact", None) if in_xbt else ("missing", None)
+        # a repo build packs media/ into Textures.xbt and leaves no loose file for this path
+        if not bundled and val_norm.startswith("media/") and (
+                val_norm in self.exact or val_norm.casefold() in self.by_casefold):
+            return "repo_packed", val_norm[len("media/"):]
+        if val_norm in self.exact:
+            return "exact", None
+        cf_rel = val_norm.casefold()
+        if cf_rel in self.by_casefold:
+            return ("case_mismatch" if bundled else "case_mismatch_unbundled"), self.by_casefold[cf_rel]
+        if in_xbt:
+            return "packed_only", None
+        candidates = sorted(self.by_basename.get(os.path.basename(val_norm).casefold(), []))
+        if candidates:
+            return "wrong_path", candidates
+        return "missing", None
+
+
+def _defined_type(node, tag):
+    """Control type an element with an id defines, or None when it defines no control."""
+    if tag in _CONTROL_TAGS:
+        return tag
+    if tag == "control" and "type" in node.attrib:
+        return node.attrib["type"].lower()
+    return None
+
+
+def _window_refs(text):
+    """Yield (id or name, kind) per window a condition or action names."""
+    for match in _WINDOW_REFS.finditer(text):
+        arg = match.group(1)
+        if arg.isdigit():
+            yield normalize_control_id(arg), 'window'
+        elif "$" not in arg and "xml" not in arg.lower() and arg.lower() != "all":
+            yield arg, 'window_name'
+
+
+def _control_refs(text):
+    """Yield (control id, context, names window) per control a condition or action names."""
+    for pattern, group, names_window in _CONTROL_REFS:
+        for match in pattern.finditer(text):
+            control_id = normalize_control_id(match.group(group))
+            if control_id != "0":
+                context = _CONTROL_CONTEXT.get(match.group(1).lower()) if group == 2 else None
+                yield control_id, context, names_window
 
 
 class _ParseProgress:
@@ -409,47 +586,20 @@ class SkinIndex:
             logger.debug("Failed to process %s: %s", os.path.basename(path), e)
             return None
 
-    def build_include_usages(self, progress_callback=None):
+    def build_include_usages(self):
         """Build the include calls once, each with its params and the include it sits in."""
         if self.skin._include_usages_built:
             return
-
         for folder in self.skin.xml_folders:
-            if folder not in self.skin.include_usages:
-                self.skin.include_usages[folder] = {}
-
-            files_to_scan = [os.path.join(self.skin.path, folder, xml_file)
-                             for xml_file in self.skin.window_files.get(folder, [])]
-            files_to_scan.extend(skinshortcuts_files(self.skin.path))
-
-            for file_path in files_to_scan:
+            usages = self.skin.include_usages.setdefault(folder, {})
+            paths = [os.path.join(self.skin.path, folder, name) for name in self.skin.window_files.get(folder, [])]
+            paths.extend(skinshortcuts_files(self.skin.path))
+            for file_path in paths:
                 root = get_root_from_file(file_path)
                 if root is None:
                     continue
-
-                for elem in root.iter('include'):
-                    inc_name = None
-                    params = {}
-
-                    if 'content' in elem.attrib:
-                        inc_name = elem.attrib['content']
-                        params = get_params(elem, "value")
-                    elif elem.text and elem.text.strip():
-                        inc_name = elem.text
-
-                    if inc_name:
-                        if inc_name not in self.skin.include_usages[folder]:
-                            self.skin.include_usages[folder][inc_name] = []
-
-                        enclosing = next((a.get('name') for a in elem.iterancestors('include')
-                                          if a.get('name')), None)
-                        self.skin.include_usages[folder][inc_name].append({
-                            'params': params,
-                            'file': file_path,
-                            'line': getattr(elem, 'sourceline', 0),
-                            'enclosing': enclosing,
-                        })
-
+                for name, usage in _include_calls(root, file_path):
+                    usages.setdefault(name, []).append(usage)
         self.skin._include_usages_built = True
 
     def _extract_fonts_from_xml(self, root, path, folder, index):
@@ -470,190 +620,50 @@ class SkinIndex:
     def _extract_labels_from_xml(self, root, path, folder, index):
         """Extract label ids and untranslated label text in the file into the index."""
         used = index['labels_used'][folder]
-
-        def use(label_id, element, kind):
-            used.setdefault(label_id, []).append(
-                {'file': path, 'line': getattr(element, 'sourceline', 0) or 0, 'type': kind})
-
-        def untranslated(text, element, where):
-            if (len(text) > 2 and not text.endswith(".xml") and text[0].isalpha() and not text.startswith("$")
-                    and not any(block in text for block in _LABEL_BLOCK_MARKERS)):
-                index['labels_untranslated'].append({
-                    'name': text, 'type': element.tag, 'file': path, 'identifier': text,
-                    'message': f"Label in {where} not translated: {text}",
-                    'line': getattr(element, 'sourceline', 0) or 0,
-                })
-
         for element in root.iter():
             if not isinstance(element.tag, str):
                 continue
-            for value in [element.text or ""] + [v for k, v in element.attrib.items() if not k.startswith("_kdk_")]:
-                for match in _LOCALIZE_PATTERN.finditer(value):
-                    use(match.group(1), element, element.tag)
-
-            text = element.text or ""
-            if element.tag in _LABEL_TAGS and text:
-                number = text.strip()
-                if number.isascii() and number.isdigit():
-                    use(number, element, element.tag)
-                else:
-                    untranslated(text, element, f"<{element.tag}>")
-
-            for attr in _LABEL_ATTRS.get(element.tag, ()):
-                value = (element.get(attr) or "").strip()
-                if value.isascii() and value.isdigit():
-                    use(value, element, f"@{attr}")
-                elif value and attr != "idloc":
-                    untranslated(value, element, f"attribute {attr}")
+            line = getattr(element, 'sourceline', 0) or 0
+            for label_id, kind in _label_ids(element):
+                used.setdefault(label_id, []).append({'file': path, 'line': line, 'type': kind})
+            for text, where in _label_texts(element):
+                index['labels_untranslated'].append({
+                    'name': text, 'type': element.tag, 'file': path, 'identifier': text,
+                    'message': f"Label in {where} not translated: {text}", 'line': line,
+                })
 
     def _extract_images_from_xml(self, root, path, folder, index):
         """Extract static image paths from texture tags and image attributes into the index."""
-        universal_attrs = ('diffuse', 'texturefocus', 'texturenofocus')
-        # fallback on <label> is text, not an image
-        texture_only_attrs = ('fallback', 'texture', 'thumb', 'icon')
-        attr_tags = ('texture', 'icon', 'thumb', 'bordertexture')
-
-        if 'images_referenced' not in index:
-            index['images_referenced'] = {}
-        if folder not in index['images_referenced']:
-            index['images_referenced'][folder] = {}
-
-        def _track(image_path, node, attr=None):
-            if not image_path or is_dynamic_expression(image_path):
-                return
-            # Kodi loads any other URL as written, outside the skin
-            if "://" in image_path and not image_path.startswith('special://skin/'):
-                return
-            low = image_path.lower()
-            if any(m in low for m in ('$info[', '$var[', '$escinfo[', '$escvar[', '$param[', '$addon[',
-                                      '$localize[', '$number[')):
-                return
-            if image_path not in index['images_referenced'][folder]:
-                index['images_referenced'][folder][image_path] = []
-            entry = {
-                'file': path,
-                'line': getattr(node, 'sourceline', 0) or 0,
-                'tag': node.tag
-            }
-            if attr:
-                entry['attr'] = attr
-            index['images_referenced'][folder][image_path].append(entry)
-
+        refs = index.setdefault('images_referenced', {}).setdefault(folder, {})
         for node in root.iter():
-            tag_low = node.tag.lower() if isinstance(node.tag, str) else ''
-            if tag_low in TEXTURE_TAGS and node.text:
-                _track(node.text.strip(), node)
-            for attr in universal_attrs:
-                val = node.attrib.get(attr)
-                if val:
-                    _track(val.strip(), node, attr)
-            if tag_low in attr_tags:
-                for attr in texture_only_attrs:
-                    val = node.attrib.get(attr)
-                    if val:
-                        _track(val.strip(), node, attr)
+            for image_path, attr in _image_refs(node):
+                if not _is_static_image(image_path):
+                    continue
+                entry = {'file': path, 'line': getattr(node, 'sourceline', 0) or 0, 'tag': node.tag}
+                if attr:
+                    entry['attr'] = attr
+                refs.setdefault(image_path, []).append(entry)
 
     def _check_image_files(self, index, progress_callback=None):
         """Check referenced images and texture bundles on disk so image validation needs no I/O."""
-        if 'images_referenced' not in index:
-            return
-
         if progress_callback:
             progress_callback("Checking image files on disk...")
-
-        def build_fs_index(root_dir):
-            exact_relpaths = set()
-            cf_rel_to_exact = {}
-            cf_base_to_relpaths = {}
-
-            for dirpath, _, files in os.walk(root_dir):
-                for filename in files:
-                    rel_path = os.path.relpath(os.path.join(dirpath, filename), root_dir)
-                    rel_path = rel_path.replace("\\", "/")
-                    exact_relpaths.add(rel_path)
-                    cf_rel_to_exact.setdefault(rel_path.casefold(), rel_path)
-                    cf_base_to_relpaths.setdefault(filename.casefold(), set()).add(rel_path)
-
-            return exact_relpaths, cf_rel_to_exact, cf_base_to_relpaths
-
-        exact_relpaths, cf_rel_to_exact, cf_base_to_relpaths = build_fs_index(self.skin.path)
-        logger.info(f"  -> Indexed {len(exact_relpaths)} files in media directories")
-        xbt_path = os.path.join(self.skin.path, "media", "Textures.xbt")
-        xbt_names = read_xbt_names(xbt_path) if os.path.isfile(xbt_path) else None
-        loose_media = any(p.startswith("media/") and not p.lower().endswith(".xbt") for p in exact_relpaths)
-
-        def normalize_ref(val: str):
-            v = (val or "").strip().replace("\\", "/")
-            # Kodi loads a full path as written, outside the skin
-            if v.startswith("/") or re.match(r"^[A-Za-z]:/", v):
-                return None
-
-            if v.startswith("special://skin/"):
-                return v[len("special://skin/"):].lstrip("/")
-
-            while v.startswith("./"):
-                v = v[2:]
-            return "media/" + v
-
-        def classify_path(val_norm, bundled):
-            if val_norm is None:
-                return "external", None
-            # bundles are searched by the name as written, which no special://skin/ path matches
-            in_xbt = bundled and xbt_names is not None and val_norm[len("media/"):].lower() in xbt_names
-            if bundled and xbt_names is not None and not loose_media:
-                return ("exact", None) if in_xbt else ("missing", None)
-            # a repo build packs media/ into Textures.xbt and leaves no loose file for this path
-            if not bundled and val_norm.startswith("media/") and (
-                    val_norm in exact_relpaths or val_norm.casefold() in cf_rel_to_exact):
-                return "repo_packed", val_norm[len("media/"):]
-            if val_norm in exact_relpaths:
-                return "exact", None
-
-            cf_rel = val_norm.casefold()
-            if cf_rel in cf_rel_to_exact:
-                return ("case_mismatch" if bundled else "case_mismatch_unbundled"), cf_rel_to_exact[cf_rel]
-            if in_xbt:
-                return "packed_only", None
-
-            cf_base = os.path.basename(val_norm).casefold()
-            candidates = sorted(cf_base_to_relpaths.get(cf_base, []))
-            if candidates:
-                return "wrong_path", candidates
-
-            return "missing", None
-
+        files = _SkinFiles(self.skin.path)
         index['image_files_checked'] = {}
-        media_dir = os.path.join(self.skin.path, "media")
-        bundle_paths = [os.path.join(media_dir, f) for f in (os.listdir(media_dir) if os.path.isdir(media_dir) else [])
-                        if f.lower().endswith(".xbt")]
-        bundles = {p: xbt_names if p == xbt_path else read_xbt_names(p) for p in bundle_paths}
-        index['xbt_beside_sources'] = sorted(p for p, names in bundles.items() if names is not None and loose_media)
-        index['xbt_unreadable'] = sorted(p for p, names in bundles.items() if names is None)
+        index['xbt_beside_sources'], index['xbt_unreadable'] = files.bundle_faults()
 
-        total_images = sum(
-            len(imgs) for folder_imgs in index['images_referenced'].values()
-            for imgs in folder_imgs.values()
-        )
+        total_images = sum(len(imgs) for folder_imgs in index['images_referenced'].values()
+                           for imgs in folder_imgs.values())
         checked_count = 0
-
         for folder, images_dict in index['images_referenced'].items():
-            index['image_files_checked'][folder] = {}
-
-            for image_path, usages in images_dict.items():
+            checked = index['image_files_checked'][folder] = {}
+            for image_path in images_dict:
                 checked_count += 1
-
                 if progress_callback and total_images > 100 and checked_count % 50 == 0:
                     progress_callback(f"Checking images... ({checked_count}/{total_images})")
-
-                normalized = normalize_ref(image_path)
-                status, detail = classify_path(normalized, not image_path.startswith("special://skin/"))
-
-                index['image_files_checked'][folder][image_path] = {
-                    'status': status,
-                    'detail': detail,
-                    'normalized': normalized,
-                }
-
+                normalized = _skin_relative(image_path)
+                status, detail = files.classify(normalized, not image_path.startswith("special://skin/"))
+                checked[image_path] = {'status': status, 'detail': detail, 'normalized': normalized}
         logger.info(f"  -> Checked {checked_count} unique image references")
 
     def _check_font_files(self, index, progress_callback=None):
@@ -738,58 +748,20 @@ class SkinIndex:
         logger.info(f"  -> Checked {checked_count} font file references")
 
     def _extract_id_definitions_from_xml(self, root, path, folder, index):
-        """Extract the window id and every control id the file defines into the index."""
-        control_tags = {
-            "button", "edit", "fadelabel", "fixedlist", "group", "grouplist",
-            "image", "label", "list", "mover", "multiimage", "panel", "progress",
-            "radiobutton", "rss", "scrollbar", "selectbutton", "slider",
-            "spincontrol", "spincontrolex", "textbox", "togglebutton",
-            "videowindow", "visualisation", "wraplist", "epggrid", "ranges",
-            "sliderex", "panelcontainer", "gamewindow"
-        }
-
-        view_types = {'list', 'panel', 'fixedlist', 'wraplist', 'epggrid'}
-
+        """Extract every control id the file defines, with its type, and the ids that are views."""
         for node in root.iter():
             tag = node.tag.lower()
-
-            if "id" in node.attrib:
-                control_id = node.attrib["id"]
-
-                if is_dynamic_expression(control_id):
-                    continue
-
-                normalized_id = normalize_control_id(control_id)
-
-                # <viewtype> marks a view even when the type attribute is a $PARAM
-                is_view = False
-                if tag == "control" or tag in view_types:
-                    viewtype_elem = node.find("viewtype")
-                    if viewtype_elem is not None:
-                        is_view = True
-                        if 'view_ids' in index:
-                            index['view_ids'].add(normalized_id)
-
-                if tag in control_tags:
-                    index['ids_defined'][folder][control_id] = {
-                        'file': path,
-                        'line': getattr(node, 'sourceline', 0) or 0,
-                        'type': tag
-                    }
-                    if not is_view and tag in view_types:
-                        if 'view_ids' in index:
-                            index['view_ids'].add(normalized_id)
-
-                elif tag == "control" and "type" in node.attrib:
-                    control_type = node.attrib["type"].lower()
-                    index['ids_defined'][folder][control_id] = {
-                        'file': path,
-                        'line': getattr(node, 'sourceline', 0) or 0,
-                        'type': control_type
-                    }
-                    if not is_view and control_type in view_types:
-                        if 'view_ids' in index:
-                            index['view_ids'].add(normalized_id)
+            control_id = node.attrib.get("id")
+            if control_id is None or is_dynamic_expression(control_id):
+                continue
+            kind = _defined_type(node, tag)
+            # <viewtype> marks a view even when the type attribute is a $PARAM
+            has_viewtype = (tag == "control" or tag in _VIEW_TYPES) and node.find("viewtype") is not None
+            if has_viewtype or kind in _VIEW_TYPES:
+                index['view_ids'].add(normalize_control_id(control_id))
+            if kind is not None:
+                index['ids_defined'][folder][control_id] = {
+                    'file': path, 'line': getattr(node, 'sourceline', 0) or 0, 'type': kind}
 
     def _extract_id_references_from_xml(self, root, path, folder, index):
         """Extract every window and control id the file's conditions and actions refer to."""
@@ -822,26 +794,11 @@ class SkinIndex:
         """Record the window and control ids one condition or action text refers to."""
         refs = index['ids_referenced'][folder]
         line = getattr(node, 'sourceline', 0) or 0
-
-        for match in _WINDOW_REFS.finditer(text):
-            arg = match.group(1)
-            if arg.isdigit():
-                refs.setdefault(normalize_control_id(arg), []).append({'file': path, 'line': line, 'type': 'window'})
-            elif "$" not in arg and "xml" not in arg.lower() and arg.lower() != "all":
-                refs.setdefault(arg, []).append({'file': path, 'line': line, 'type': 'window_name'})
-
+        for ref, kind in _window_refs(text):
+            refs.setdefault(ref, []).append({'file': path, 'line': line, 'type': kind})
         if skip_controls:
             return
-
-        for pattern, group, names_window in _CONTROL_REFS:
-            for match in pattern.finditer(text):
-                control_id = normalize_control_id(match.group(group))
-                if control_id == "0":
-                    continue
-                context = None
-                if group == 2:
-                    context = {'isvisible': 'Control.IsVisible', 'hasfocus': 'Control.HasFocus'}.get(
-                        match.group(1).lower())
-                refs.setdefault(control_id, []).append(
-                    {'file': path, 'line': line, 'type': 'control', 'context': context,
-                     'after_switch': after_switch or names_window, 'unload': unload})
+        for control_id, context, names_window in _control_refs(text):
+            refs.setdefault(control_id, []).append(
+                {'file': path, 'line': line, 'type': 'control', 'context': context,
+                 'after_switch': after_switch or names_window, 'unload': unload})
