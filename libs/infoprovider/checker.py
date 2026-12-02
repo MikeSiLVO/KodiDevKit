@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 import copy
 import logging
-from ..utils.xml import (check_brackets, get_root_from_file, parse_error_issue, tag_start_line,
-                         tolerated_xml_errors, tree_needs_expansion)
+from ..utils.xml import (get_root_from_file, parse_error_issue, tag_start_line, tolerated_xml_errors,
+                         tree_needs_expansion)
 from ..utils.expressions import (
     contains_dynamic_expression,
     extract_number_value,
@@ -42,14 +42,14 @@ from ..validation.constants import (
     REPEATABLE_TAGS,
     is_read_copy,
     attribute_bool_problem,
+    bracket_problem,
+    enum_problem,
     viewtype_problem,
     ALLOWED_MULTI,
     ALLOWED_VALUES,
     CASE_INSENSITIVE_ENUMS,
     SEVERITY_ERROR,
     SEVERITY_WARNING,
-    SEVERITY_HINT,
-    EMPTY_VISIBLE,
 )
 
 from typing import Any
@@ -420,57 +420,26 @@ class CheckerMixin:
 
     def _validate_brackets(self, listitems, node, text):
         """Validate a condition, reporting it if empty or unbalanced; returns whether it passed."""
-        if not text:
-            if node.tag == "visible":
-                self._add_issue(listitems, node, EMPTY_VISIBLE, severity=SEVERITY_HINT, rule="xml.empty-condition")
-            else:
-                self._add_issue(listitems, node, f"Empty condition: {node.tag}", severity=SEVERITY_ERROR,
-                                rule="xml.empty-condition")
-            return False
-        if is_dynamic_expression(text):
-            return True
-        if not check_brackets(text):
-            condition = text.replace("  ", "").replace("\t", "")
-            self._add_issue(listitems, node, f"Brackets do not match: {condition}", condition, severity=SEVERITY_ERROR,
-                            rule="xml.bad-brackets")
-            return False
-        return True
+        problem = bracket_problem(node.tag, text)
+        if problem:
+            severity, message, rule, subject = problem
+            self._add_issue(listitems, node, message, subject or "", severity=severity, rule=rule)
+        return problem is None
 
     def _validate_enum_value(self, listitems, node, value, value_type, attr_name=None):
-        """Validate a value against ALLOWED_VALUES, reporting a miss; returns whether it passed."""
-        if value_type not in ALLOWED_VALUES:
-            return True
-        if is_dynamic_expression(value):
-            return True
+        """Validate an enum value against ALLOWED_VALUES, reporting a miss."""
+        if value_type not in ALLOWED_VALUES or is_dynamic_expression(value):
+            return
         if value_type == "viewtype":
             problem = viewtype_problem(value)
             if problem:
                 self._add_issue(listitems, node, problem, value, severity=SEVERITY_WARNING,
                                 rule="xml.unknown-viewtype")
-            return problem is None
-
-        # Kodi lowercases these before comparing
-        if value_type in CASE_INSENSITIVE_ENUMS:
-            normalized_value = value.lower()
-            if normalized_value not in ALLOWED_VALUES[value_type]:
-                location = f"{attr_name} attribute" if attr_name else node.tag
-                allowed = ", ".join(sorted(ALLOWED_VALUES[value_type]))
-                self._add_issue(listitems, node, f"invalid value for {location}: {value} (allowed: {allowed})", value,
-                                severity=SEVERITY_ERROR, rule="xml.invalid-value", subject=attr_name or node.tag)
-                return False
-        else:
-            if value not in ALLOWED_VALUES[value_type]:
-                location = f"{attr_name} attribute" if attr_name else node.tag
-                if value.lower() in ALLOWED_VALUES[value_type]:
-                    detail = "must be lowercase"
-                elif value_type == "sort":
-                    detail = "not a sort method Kodi knows, so the items keep the order the source gives"
-                else:
-                    detail = "allowed: " + ", ".join(sorted(ALLOWED_VALUES[value_type]))
-                self._add_issue(listitems, node, f"invalid value for {location}: {value} ({detail})", value,
-                                severity=SEVERITY_ERROR, rule="xml.invalid-value", subject=attr_name or node.tag)
-                return False
-        return True
+            return
+        problem = enum_problem(value, value_type, f"{attr_name} attribute" if attr_name else node.tag)
+        if problem:
+            self._add_issue(listitems, node, problem, value, severity=SEVERITY_ERROR, rule="xml.invalid-value",
+                            subject=attr_name or node.tag)
 
     def _validate_variable_values(self, listitems, node, var_text, value_type, folder, tag_name=None):
         """Validate each $VAR value for the tag's type, reporting misses; True when all pass."""

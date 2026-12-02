@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from ..utils.expressions import is_dynamic_expression
+from ..utils.xml import check_brackets
+
 # stands for an element's text among the parts a $PARAM fills; no attribute name holds a '#'
 PARAM_TEXT = "#text"
 
@@ -240,3 +243,33 @@ def attribute_bool_problem(attr, value):
     elif attr == "reverse" and v in ("false", "no", "off", "0"):
         return f'reverse="{value}" still reverses: Kodi turns it on whenever the attribute is present'
     return None
+
+
+def enum_problem(value, value_type, where):
+    """Why Kodi rejects the value for its enum type, naming the place; None if it accepts it."""
+    allowed = ALLOWED_VALUES[value_type]
+    if value_type in CASE_INSENSITIVE_ENUMS:
+        if value.lower() in allowed:
+            return None
+        detail = "allowed: " + ", ".join(sorted(allowed))
+    elif value in allowed:
+        return None
+    elif value.lower() in allowed:
+        detail = "must be lowercase"
+    elif value_type == "sort":
+        detail = "not a sort method Kodi knows, so the items keep the order the source gives"
+    else:
+        detail = "allowed: " + ", ".join(sorted(allowed))
+    return f"invalid value for {where}: {value} ({detail})"
+
+
+def bracket_problem(tag, text):
+    """Severity, message, rule and subject for an empty or unbalanced static condition, or None."""
+    if not text:
+        if tag == "visible":
+            return SEVERITY_HINT, EMPTY_VISIBLE, "xml.empty-condition", None
+        return SEVERITY_ERROR, f"Empty condition: {tag}", "xml.empty-condition", None
+    if is_dynamic_expression(text) or check_brackets(text):
+        return None
+    condition = text.replace("  ", "").replace("\t", "")
+    return SEVERITY_ERROR, f"Brackets do not match: {condition}", "xml.bad-brackets", condition

@@ -28,7 +28,6 @@ from .constants import (
     SEVERITY_ERROR,
     SEVERITY_WARNING,
     SEVERITY_HINT,
-    EMPTY_VISIBLE,
     BRACKET_TAGS,
     CONTROL_ACTION_TAGS,
     WINDOW_ACTION_TAGS,
@@ -39,10 +38,11 @@ from .constants import (
     REPEATABLE_TAGS,
     is_read_copy,
     attribute_bool_problem,
+    bracket_problem,
+    enum_problem,
     viewtype_problem,
     ALLOWED_MULTI,
     ALLOWED_VALUES,
-    CASE_INSENSITIVE_ENUMS,
     INCLUDE_DEFINITION_TAGS,
     PARAM_TEXT,
 )
@@ -444,10 +444,8 @@ class XmlInterpreter:
             self._add_issue(later, SEVERITY_ERROR, f"{message}, ignored because include '{first_inc}' sets it first", rule="xml.duplicate-tag")
 
     def _validate_enum_value(self, node, value: str, value_type: str, part: str = PARAM_TEXT):
-        """Validate an enum value against ALLOWED_VALUES."""
-        if value_type not in ALLOWED_VALUES:
-            return
-        if _is_dynamic(value):
+        """Validate an enum value against ALLOWED_VALUES, reporting a miss."""
+        if value_type not in ALLOWED_VALUES or _is_dynamic(value):
             return
         if value_type == "viewtype":
             problem = viewtype_problem(value)
@@ -455,27 +453,10 @@ class XmlInterpreter:
                 self._add_issue(node, SEVERITY_WARNING, problem, rule="xml.unknown-viewtype", subject=value,
                                 part=part)
             return
-
         location, subject = (node.tag, None) if part == PARAM_TEXT else (f"{part} attribute", part)
-        if value_type in CASE_INSENSITIVE_ENUMS:
-            if value.lower() not in ALLOWED_VALUES[value_type]:
-                allowed = ", ".join(sorted(ALLOWED_VALUES[value_type]))
-                self._add_issue(
-                    node, SEVERITY_ERROR,
-                    f"invalid value for {location}: {value} (allowed: {allowed})", rule="xml.invalid-value",
-                    subject=subject, part=part,
-                )
-        else:
-            if value not in ALLOWED_VALUES[value_type]:
-                if value.lower() in ALLOWED_VALUES[value_type]:
-                    detail = "must be lowercase"
-                else:
-                    detail = "allowed: " + ", ".join(sorted(ALLOWED_VALUES[value_type]))
-                self._add_issue(
-                    node, SEVERITY_ERROR,
-                    f"invalid value for {location}: {value} ({detail})", rule="xml.invalid-value",
-                    subject=subject, part=part,
-                )
+        problem = enum_problem(value, value_type, location)
+        if problem:
+            self._add_issue(node, SEVERITY_ERROR, problem, rule="xml.invalid-value", subject=subject, part=part)
 
     def _validate_label_brackets(self, node):
         """Report a label block whose ']' is missing."""
@@ -565,20 +546,10 @@ class XmlInterpreter:
 
     def _validate_brackets(self, node, text: str):
         """Validate bracket matching in a condition or action, and report an empty one."""
-        if not text:
-            if node.tag == "visible":
-                self._add_issue(node, SEVERITY_HINT, EMPTY_VISIBLE, rule="xml.empty-condition")
-            else:
-                self._add_issue(node, SEVERITY_ERROR, f"Empty condition: {node.tag}", rule="xml.empty-condition")
-            return
-        if _is_dynamic(text):
-            return
-        if not _check_brackets(text):
-            condition = text.replace("  ", "").replace("\t", "")
-            self._add_issue(
-                node, SEVERITY_ERROR,
-                f"Brackets do not match: {condition}", rule="xml.bad-brackets", subject=condition,
-            )
+        problem = bracket_problem(node.tag, text)
+        if problem:
+            severity, message, rule, subject = problem
+            self._add_issue(node, severity, message, rule=rule, subject=subject)
 
     def _validate_window_conditions(self, root):
         """Validate each condition tag and attribute Kodi reads in a resolved window."""
