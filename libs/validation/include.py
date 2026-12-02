@@ -10,9 +10,10 @@ from ..utils.validation import (
     find_skinshortcuts_template,
     is_runtime_generated_file,
     reference_issues,
+    reference_summary,
     resolve_param_in_name,
+    scanned,
     shadowed_issues,
-    should_report_progress,
 )
 from ..utils.files import folder_entries, is_inside, miscased_name
 from ..utils.xml import get_params, get_root_from_file
@@ -217,10 +218,7 @@ class ValidationInclude:
     def _window_refs(self, folder, progress_callback):
         """References and padded-name issues for window include calls, nested ones included."""
         refs, issues = [], []
-        files_list = self.addon.window_files[folder]
-        for file_count, xml_file in enumerate(files_list, 1):
-            if progress_callback and should_report_progress(file_count, len(files_list)):
-                progress_callback(f"Scanning {xml_file} ({file_count}/{len(files_list)})...")
+        for xml_file in scanned(progress_callback, self.addon.window_files[folder]):
             path = os.path.join(self.addon.path, folder, xml_file)
             root = get_root_from_file(path)
             if root is None:
@@ -323,10 +321,6 @@ class ValidationInclude:
         for folder in self.addon.xml_folders:
             listitems.extend(self._folder_issues(folder, default, progress_callback))
 
-        undefined_count = len([i for i in listitems if "not defined" in i.get("message", "")])
-        unused_count = len([i for i in listitems if "Unused" in i.get("message", "")])
-
         if progress_callback:
-            progress_callback(f"Complete: {len(listitems)} issues ({undefined_count} undefined, {unused_count} unused)")
-
+            progress_callback(reference_summary(listitems))
         return deduplicate_issues(listitems)

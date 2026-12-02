@@ -4,6 +4,7 @@ import os
 import re
 import logging
 from functools import lru_cache
+from typing import Any, Callable
 
 from .expressions import PARAM_PATTERN, resolve_params_in_text
 
@@ -267,6 +268,21 @@ def stage_progress(progress_callback, stage):
     if not progress_callback:
         return None
     return lambda count, total: progress_callback(f"{stage} ({count}/{total})...")
+
+
+def scanned(progress_callback, items, label: Callable[[Any], str] = str):
+    """Yield each item, first reporting "Scanning Home.xml (3/40)..." at the counts to show."""
+    for count, item in enumerate(items, 1):
+        if progress_callback and should_report_progress(count, len(items)):
+            progress_callback(f"Scanning {label(item)} ({count}/{len(items)})...")
+        yield item
+
+
+def reference_summary(issues):
+    """Progress line ending a reference check: its issues, how many undefined, how many unused."""
+    undefined = len([i for i in issues if "not defined" in i.get("message", "")])
+    unused = len([i for i in issues if "Unused" in i.get("message", "")])
+    return f"Complete: {len(issues)} issues ({undefined} undefined, {unused} unused)"
 
 
 def deduplicate_issues(issues):

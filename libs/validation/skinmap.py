@@ -9,8 +9,8 @@ from ..utils.validation import (
     create_issue,
     get_all_parameter_contexts,
     resolve_param_in_name,
+    scanned,
     skinshortcuts_files,
-    should_report_progress,
 )
 from ..utils.xml import blank_xml_comments
 from .constants import SEVERITY_ERROR
@@ -113,9 +113,7 @@ class ValidationMap:
         paths.extend(skinshortcuts_files(self.addon.path))
 
         usages = []
-        for count, path in enumerate(paths, 1):
-            if progress_callback and should_report_progress(count, len(paths)):
-                progress_callback(f"Scanning {os.path.basename(path)} ({count}/{len(paths)})...")
+        for path in scanned(progress_callback, paths, os.path.basename):
             try:
                 with open(path, encoding="utf8", errors="ignore") as f:
                     content = f.read()

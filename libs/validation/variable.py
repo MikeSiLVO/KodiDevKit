@@ -7,9 +7,10 @@ from ..utils.validation import (
     find_variable_definitions_in_skinshortcuts_template,
     find_variables_in_skinshortcuts_file,
     reference_issues,
+    reference_summary,
     resolve_param_in_name,
+    scanned,
     shadowed_issues,
-    should_report_progress,
     skinshortcuts_files,
 )
 from ..utils.expressions import bracket_body, builtin_calls
@@ -35,12 +36,7 @@ class ValidationVariable:
         for folder in self.addon.xml_folders:
             var_refs = []
             known_variables = set(self.addon.variable_map.get(folder, {}).keys())
-            file_count = 0
-            files_list = self.addon.window_files[folder]
-            for xml_file in files_list:
-                file_count += 1
-                if progress_callback and should_report_progress(file_count, len(files_list)):
-                    progress_callback(f"Scanning {xml_file} ({file_count}/{len(files_list)})...")
+            for xml_file in scanned(progress_callback, self.addon.window_files[folder]):
                 path = os.path.join(self.addon.path, folder, xml_file)
                 with open(path, encoding="utf8", errors="ignore") as f:
                     content = f.read()
@@ -108,11 +104,6 @@ class ValidationVariable:
                 defined=template_defined_vars))
             listitems.extend(shadowed_issues(self.addon, folder, ("variable",)))
 
-        error_count = len(listitems)
-        undefined_count = len([i for i in listitems if "not defined" in i.get("message", "")])
-        unused_count = len([i for i in listitems if "Unused" in i.get("message", "")])
-
         if progress_callback:
-            progress_callback(f"Complete: {error_count} issues ({undefined_count} undefined, {unused_count} unused)")
-
+            progress_callback(reference_summary(listitems))
         return listitems
