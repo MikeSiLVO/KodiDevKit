@@ -403,105 +403,6 @@ class CheckerMixin:
 
         return listitems
 
-    def _add_issue(self, listitems, node, message, identifier="", severity=SEVERITY_WARNING, *, rule,
-                   subject=None):
-        """Add an issue at the element's line; _file_issues adds the file later."""
-        issue = create_issue(
-            message=message,
-            file="",
-            line=node.sourceline,
-            type=node.tag,
-            identifier=identifier or node.tag,
-            rule=rule,
-            subject=(identifier or node.tag) if subject is None else subject,
-        )
-        issue["severity"] = severity
-        listitems.append(issue)
-
-    def _validate_brackets(self, listitems, node, text):
-        """Validate a condition, reporting it if empty or unbalanced; returns whether it passed."""
-        problem = bracket_problem(node.tag, text)
-        if problem:
-            severity, message, rule, subject = problem
-            self._add_issue(listitems, node, message, subject or "", severity=severity, rule=rule)
-        return problem is None
-
-    def _validate_enum_value(self, listitems, node, value, value_type, attr_name=None):
-        """Validate an enum value against ALLOWED_VALUES, reporting a miss."""
-        if value_type not in ALLOWED_VALUES or is_dynamic_expression(value):
-            return
-        if value_type == "viewtype":
-            problem = viewtype_problem(value)
-            if problem:
-                self._add_issue(listitems, node, problem, value, severity=SEVERITY_WARNING,
-                                rule="xml.unknown-viewtype")
-            return
-        problem = enum_problem(value, value_type, f"{attr_name} attribute" if attr_name else node.tag)
-        if problem:
-            self._add_issue(listitems, node, problem, value, severity=SEVERITY_ERROR, rule="xml.invalid-value",
-                            subject=attr_name or node.tag)
-
-    def _validate_variable_values(self, listitems, node, var_text, value_type, folder, tag_name=None):
-        """Validate each $VAR value for the tag's type, reporting misses; True when all pass."""
-        var_name = extract_variable_name(var_text)
-        if not var_name:
-            return True
-
-        var_node = getattr(self, '_variable_cache', {}).get(var_name)
-        if var_node is None:
-            return True  # undefined vars are the variable check's job
-
-        value_nodes = var_node.findall("value")
-
-        if not value_nodes:
-            return True
-
-        all_valid = True
-        for value_node in value_nodes:
-            value_text = (value_node.text or "").strip()
-            if not value_text or contains_dynamic_expression(value_text):
-                continue
-
-            is_valid = True
-            if value_type == "color" and getattr(self.addon, "type", None) == "skin":
-                is_valid = (value_text in self.get_color_labels() or value_text in self.addon.theme_colors
-                            or is_kodi_hex(value_text))
-                if not is_valid:
-                    location = tag_name if tag_name else node.tag
-                    self._add_issue(
-                        listitems, node,
-                        f"Variable ${var_name} used in <{location}> has invalid color value: {value_text}",
-                        value_text, rule="xml.invalid-variable-value", subject=var_name,
-                    )
-            elif value_type in ["int", "position"]:
-                check_val = value_text.rstrip("%r") if value_type == "position" else value_text
-                number_value = extract_number_value(value_text)
-                if number_value:
-                    check_val = number_value
-                is_valid = is_number(check_val) or (self.addon and value_text in self.addon.get_constants(folder))
-                if not is_valid:
-                    location = tag_name if tag_name else node.tag
-                    self._add_issue(
-                        listitems, node,
-                        f"Variable ${var_name} used in <{location}> has invalid integer value: {value_text}",
-                        value_text, rule="xml.invalid-variable-value", subject=var_name,
-                    )
-            elif value_type in ALLOWED_VALUES:
-                read = value_text.lower() if value_type in CASE_INSENSITIVE_ENUMS else value_text
-                is_valid = read in ALLOWED_VALUES[value_type]
-                if not is_valid:
-                    location = tag_name if tag_name else node.tag
-                    self._add_issue(
-                        listitems, node,
-                        f"Variable ${var_name} used in <{location}> has invalid value: {value_text}",
-                        value_text, rule="xml.invalid-variable-value", subject=var_name,
-                    )
-
-            if not is_valid:
-                all_valid = False
-
-        return all_valid
-
     def _can_resolve(self) -> bool:
         """Whether the addon is a Skin carrying a resolver."""
         from ..skin.skin import Skin
@@ -595,8 +496,7 @@ class CheckerMixin:
     def _file_issues(self, path):
         """Issues of one file as written plus the resolved pass for skins; None when excluded."""
         exclude = set(self.settings.get("validation_exclude", ["shortcuts"]))
-        path_parts = set(path.replace("\\", "/").split("/"))
-        if exclude & path_parts:
+        if exclude & set(path.replace("\\", "/").split("/")):
             return None
 
         root = get_root_from_file(path)
@@ -619,176 +519,250 @@ class CheckerMixin:
                 issue["line"] = node.sourceline
                 listitems.append(issue)
 
-        nodes_invalid_type = []
-        if self.template_attribs:
-            all_typed_controls = root.xpath(".//control[@type]")
-            allowed_types_lower = {ct.lower() for ct in self.template_attribs.keys()}
-            for node in all_typed_controls:
-                ctrl_type = node.get("type", "").strip()
-                if ctrl_type and ctrl_type.lower() not in allowed_types_lower:
-                    if not is_dynamic_expression(ctrl_type):
-                        nodes_invalid_type.append(node)
-
-        for node in nodes_invalid_type:
-            listitems.append(
-                {
-                    "line": node.sourceline,
-                    "type": node.tag,
-                    "identifier": node.attrib.get("type"),
-                    "message": "invalid control type: %s"
-                    % (node.attrib.get("type")),
-                    "severity": SEVERITY_ERROR,
-                    "rule": "xml.invalid-control-type",
-                    "subject": node.attrib.get("type"),
-                }
-            )
-
-        # resolved pass checks values; unresolved $PARAM, $VAR and constants would false-positive
-        skip_value_checks = self._can_resolve()
-
-        seen_singletons: dict = {}
-
-        for c_type, subnodes, node, subnode in self.file_control_checks(root, file_path=path):
-
-            if subnode.tag in INCLUDE_DEFINITION_TAGS:
-                continue
-
-            if subnode.tag not in subnodes:
-                label = (
-                    node.tag
-                    if "type" not in node.attrib
-                    else "%s type=%s" % (node.tag, node.attrib.get("type"))
-                )
-                listitems.append(
-                    {
-                        "line": subnode.sourceline,
-                        "type": subnode.tag,
-                        "identifier": subnode.tag,
-                        "message": "invalid tag for <%s>: <%s>" % (label, subnode.tag),
-                        "severity": SEVERITY_WARNING,
-                        "rule": "xml.invalid-tag",
-                        "subject": subnode.tag,
-                    }
-                )
-                continue
-
-            tmpl_val = self.template_values[c_type].get(subnode.tag)
-            if subnode.text and tmpl_val:
-                if not skip_value_checks:
-                    self._validate_enum_value(listitems, subnode, subnode.text, tmpl_val)
-                if is_dynamic_expression(subnode.text) and subnode.tag not in LITERAL_TAGS:
-                    self._validate_variable_values(listitems, subnode, subnode.text, tmpl_val, folder)
-
-            if not skip_value_checks:
-                if subnode.tag in NOOP_TAGS:
-                    text = (subnode.text or "").strip()
-                    if not text and len(subnode) == 0 and static_value(subnode.get("condition") or "") is not False:
-                        self._add_issue(listitems, subnode, f"Use 'noop' for an empty <{subnode.tag}>", severity=SEVERITY_ERROR,
-                                        rule="xml.empty-action")
-
-                if subnode.tag in BRACKET_TAGS:
-                    text = (subnode.text or "").strip()
-                    if (text or subnode.tag not in NOOP_TAGS) and not self._validate_brackets(listitems, subnode, text):
-                        continue
-
-                parent = node
-                tag_low = subnode.tag.lower()
-                allowed_multi = ALLOWED_MULTI.get(
-                    (parent.tag.lower(), parent.attrib.get("type", "").lower()), set()
-                )
-                if (
-                    len(subnode) == 0
-                    and tag_low not in REPEATABLE_TAGS
-                    and tag_low not in allowed_multi
-                    and is_read_copy(subnode, tag_low)
-                ):
-                    seen = seen_singletons.setdefault(parent, set())
-                    if tag_low in seen:
-                        self._add_issue(listitems, subnode, f"Invalid multiple tags for {parent.tag}: <{subnode.tag}>",
-                                        severity=SEVERITY_ERROR, rule="xml.duplicate-tag")
-                    else:
-                        seen.add(tag_low)
-
-            for k, v in subnode.attrib.items():
-                if k == "description":
-                    continue
-                if k not in subnodes[subnode.tag]:
-                    self._add_issue(listitems, subnode, f"invalid attribute for <{subnode.tag}>: {k}, which "
-                                                        f"<{node.tag} type={c_type}> ignores", k, rule="xml.invalid-attr")
-                    continue
-                if is_dynamic_expression(v):
-                    value_type = subnodes[subnode.tag].get(k)
-                    if value_type:
-                        self._validate_variable_values(listitems, subnode, v, value_type, folder, tag_name=k)
-                    continue
-                if contains_dynamic_expression(v):
-                    continue
-                if (v or "").strip() == "" and k in ("target", "sortby", "sortorder", "limit"):
-                    continue
-                value_type = subnodes[subnode.tag][k]
-                # the resolved pass checks every typed child but the structural ones
-                interpreted = skip_value_checks and subnode.tag not in STRUCTURAL_TAGS
-                if value_type in ["int", "position"] and not interpreted:
-                    # a layout falls back to the container size for a non-numeric size
-                    if subnode.tag in ALL_LAYOUT_TAGS and v == "auto":
-                        continue
-                    vv = v.rstrip("%r") if value_type == "position" else v
-                    number_value = extract_number_value(v)
-                    # <content> attributes are labels, which expand $NUMBER[]
-                    if number_value and subnode.tag == "content":
-                        vv = number_value
-                    if not is_number(vv) and not (self.addon and v in self.addon.get_constants(folder)):
-                        self._add_issue(listitems, subnode, f"invalid integer value for {k}: {v}", v, severity=SEVERITY_ERROR,
-                                        rule="xml.invalid-value", subject=k)
-                elif value_type == "color":
-                    if (getattr(self.addon, "type", None) == "skin" and v not in self.get_color_labels()
-                            and v not in self.addon.theme_colors
-                            and not is_kodi_hex(v) and not is_known_info(v, self.known_info_names())):
-                        self._add_issue(listitems, subnode, f"Invalid color for {k}: {v}", v, severity=SEVERITY_ERROR,
-                                        rule="xml.invalid-color", subject=k)
-                elif not interpreted and value_type == "bool" and attribute_bool_problem(k, v):
-                    self._add_issue(listitems, subnode, attribute_bool_problem(k, v) or "", v, severity=SEVERITY_ERROR,
-                                    rule="xml.misread-bool", subject=k)
-                elif not interpreted:
-                    self._validate_enum_value(listitems, subnode, v, value_type, attr_name=k)
-
-                if not skip_value_checks and k == "condition" and v:
-                    self._validate_brackets(listitems, subnode, v)
-
+        resolves = self._can_resolve()
+        listitems += ControlChecker(self, folder, resolves).check(root)
 
         for item in listitems:
             item["filename"] = os.path.basename(path)
             item["file"] = path
 
-        if self._can_resolve():
-            resolved_issues = self._check_file_resolved(root, path, folder)
-            if resolved_issues:
-                # source-pass issues win on collision
-                seen = {(item["line"], item["message"], item.get("include_line")) for item in listitems}
-                for item in resolved_issues:
-                    key = (item["line"], item["message"], item.get("include_line"))
-                    if key not in seen:
-                        listitems.append(item)
-                        seen.add(key)
-
+        if resolves:
+            listitems = _merged(listitems, self._check_file_resolved(root, path, folder))
         return listitems
 
-    def file_control_checks(self, root, *, file_path=None):
-        """Yield (control type, allowed tags, control, child) for every child of a typed control."""
-        if file_path:
-            logger.debug("Running file_control_checks for %s", os.path.basename(file_path))
 
-        all_controls = root.xpath(".//control[@type]")
+def _merged(issues, resolved):
+    """The issues plus each resolved-pass issue not already there by line, message and include."""
+    seen = {(item["line"], item["message"], item.get("include_line")) for item in issues}
+    merged = list(issues)
+    for item in resolved:
+        key = (item["line"], item["message"], item.get("include_line"))
+        if key not in seen:
+            merged.append(item)
+            seen.add(key)
+    return merged
 
-        for node in all_controls:
-            c_type_raw = node.attrib.get("type", "")
-            if not c_type_raw:
+
+def _invalid_tag_issue(control, child):
+    """Warning for a child tag the control's type does not read."""
+    return {
+        "line": child.sourceline,
+        "type": child.tag,
+        "identifier": child.tag,
+        "message": f"invalid tag for <{control.tag} type={control.get('type')}>: <{child.tag}>",
+        "severity": SEVERITY_WARNING,
+        "rule": "xml.invalid-tag",
+        "subject": child.tag,
+    }
+
+
+def _is_read_once_copy(control, child):
+    """True when the child is a copy Kodi could read of a tag the control reads only once."""
+    tag_low = child.tag.lower()
+    multi = ALLOWED_MULTI.get((control.tag.lower(), control.attrib.get("type", "").lower()), set())
+    return (len(child) == 0 and tag_low not in REPEATABLE_TAGS and tag_low not in multi
+            and is_read_copy(child, tag_low))
+
+
+class ControlChecker:
+    """Checker for one file's typed controls as written: types, child tags, values, attributes."""
+
+    def __init__(self, provider, folder, values_resolved):
+        self.provider = provider
+        self.addon = provider.addon
+        self.folder = folder
+        # resolved pass checks values; unresolved $PARAM, $VAR and constants would false-positive
+        self.skip_value_checks = values_resolved
+        self.is_skin = getattr(self.addon, "type", None) == "skin"
+        self.issues = []
+
+    def check(self, root):
+        """Check every typed control in the tree; returns the issues, unknown types first."""
+        controls = root.xpath(".//control[@type]")
+        self._check_types(controls)
+        for control in controls:
+            c_type = control.get("type").lower()
+            allowed = self.provider.template_attribs.get(c_type)
+            if allowed is not None:
+                self._check_children(control, c_type, allowed)
+        return self.issues
+
+    def _check_types(self, controls):
+        """Check each control for a static type Kodi does not know."""
+        if not self.provider.template_attribs:
+            return
+        known = {name.lower() for name in self.provider.template_attribs}
+        for control in controls:
+            written = control.get("type")
+            ctrl_type = written.strip()
+            if ctrl_type and ctrl_type.lower() not in known and not is_dynamic_expression(ctrl_type):
+                self.issues.append({
+                    "line": control.sourceline,
+                    "type": control.tag,
+                    "identifier": written,
+                    "message": f"invalid control type: {written}",
+                    "severity": SEVERITY_ERROR,
+                    "rule": "xml.invalid-control-type",
+                    "subject": written,
+                })
+
+    def _check_children(self, control, c_type, allowed):
+        """Check each child against what the control's type reads: tag, text, copies, attributes."""
+        read_once = set()
+        for child in control.iterchildren():
+            if child.tag in INCLUDE_DEFINITION_TAGS:
                 continue
-            c_type = c_type_raw.lower()
-
-            subnodes = self.template_attribs.get(c_type)
-            if subnodes is None:
+            if child.tag not in allowed:
+                self.issues.append(_invalid_tag_issue(control, child))
                 continue
+            self._validate_text(c_type, child)
+            if not self.skip_value_checks and not self._validate_brackets_and_noop(child):
+                continue
+            if not self.skip_value_checks and _is_read_once_copy(control, child):
+                if child.tag.lower() in read_once:
+                    self._add_issue(child, f"Invalid multiple tags for {control.tag}: <{child.tag}>",
+                                    severity=SEVERITY_ERROR, rule="xml.duplicate-tag")
+                read_once.add(child.tag.lower())
+            self._validate_attributes(control, c_type, child, allowed[child.tag])
 
-            for subnode in node.iterchildren():
-                yield (c_type, subnodes, node, subnode)
+    def _validate_text(self, c_type, child):
+        """Validate the child's text against its tag's type, and the values of a $VAR it holds."""
+        value_type = self.provider.template_values[c_type].get(child.tag)
+        if not child.text or not value_type:
+            return
+        if not self.skip_value_checks:
+            self._validate_enum_value(child, child.text, value_type)
+        if is_dynamic_expression(child.text) and child.tag not in LITERAL_TAGS:
+            self._validate_variable_values(child, child.text, value_type)
+
+    def _validate_brackets_and_noop(self, child):
+        """Validate the text: noop for an empty action, matching brackets; False on bad brackets."""
+        text = (child.text or "").strip()
+        if (child.tag in NOOP_TAGS and not text and len(child) == 0
+                and static_value(child.get("condition") or "") is not False):
+            self._add_issue(child, f"Use 'noop' for an empty <{child.tag}>", severity=SEVERITY_ERROR,
+                            rule="xml.empty-action")
+        if child.tag in BRACKET_TAGS and (text or child.tag not in NOOP_TAGS):
+            return self._validate_brackets(child, text)
+        return True
+
+    def _validate_attributes(self, control, c_type, child, attrs):
+        """Validate each attribute: read by the tag, fits its type, condition brackets match."""
+        for name, value in child.attrib.items():
+            if name == "description":
+                continue
+            if name not in attrs:
+                self._add_issue(child, f"invalid attribute for <{child.tag}>: {name}, which "
+                                       f"<{control.tag} type={c_type}> ignores", name, rule="xml.invalid-attr")
+                continue
+            if is_dynamic_expression(value):
+                self._validate_variable_values(child, value, attrs.get(name), tag_name=name)
+                continue
+            if contains_dynamic_expression(value) or (
+                    not value.strip() and name in ("target", "sortby", "sortorder", "limit")):
+                continue
+            self._validate_typed_attr(child, name, value, attrs[name])
+            if not self.skip_value_checks and name == "condition" and value:
+                self._validate_brackets(child, value)
+
+    def _validate_typed_attr(self, child, name, value, value_type):
+        """Validate an attribute value by type; colors even where the resolved pass reads it."""
+        if value_type == "color":
+            if (self.is_skin and not self._is_color(value)
+                    and not is_known_info(value, self.provider.known_info_names())):
+                self._add_issue(child, f"Invalid color for {name}: {value}", value, severity=SEVERITY_ERROR,
+                                rule="xml.invalid-color", subject=name)
+            return
+        # the resolved pass checks every typed child but the structural ones
+        if self.skip_value_checks and child.tag not in STRUCTURAL_TAGS:
+            return
+        if value_type in ("int", "position"):
+            # a layout falls back to the container size for a non-numeric size
+            if child.tag in ALL_LAYOUT_TAGS and value == "auto":
+                return
+            # <content> attributes are labels, which expand $NUMBER[]
+            if not self._is_numeric(value, value_type, number_macro=child.tag == "content"):
+                self._add_issue(child, f"invalid integer value for {name}: {value}", value,
+                                severity=SEVERITY_ERROR, rule="xml.invalid-value", subject=name)
+        elif value_type == "bool" and (problem := attribute_bool_problem(name, value)):
+            self._add_issue(child, problem, value, severity=SEVERITY_ERROR, rule="xml.misread-bool",
+                            subject=name)
+        else:
+            self._validate_enum_value(child, value, value_type, attr_name=name)
+
+    def _validate_variable_values(self, node, var_text, value_type, tag_name=None):
+        """Validate each static value of the text's $VAR against the type, reporting misses."""
+        var_name = extract_variable_name(var_text)
+        if not var_name:
+            return
+        entry = getattr(self.addon, "variable_map", {}).get(self.folder, {}).get(var_name)
+        if entry is None:
+            return  # undefined vars are the variable check's job
+        for value_node in entry[0].findall("value"):
+            value = (value_node.text or "").strip()
+            if not value or contains_dynamic_expression(value):
+                continue
+            fault = self._variable_value_fault(value, value_type)
+            if fault:
+                self._add_issue(node, f"Variable ${var_name} used in <{tag_name or node.tag}> has invalid "
+                                      f"{fault}: {value}", value, rule="xml.invalid-variable-value",
+                                subject=var_name)
+
+    def _variable_value_fault(self, value, value_type):
+        """What a static $VAR value is not for the type, such as "color value"; None if it fits."""
+        if value_type == "color":
+            return "color value" if self.is_skin and not self._is_color(value) else None
+        if value_type in ("int", "position"):
+            return None if self._is_numeric(value, value_type) else "integer value"
+        if value_type in ALLOWED_VALUES:
+            read = value.lower() if value_type in CASE_INSENSITIVE_ENUMS else value
+            return None if read in ALLOWED_VALUES[value_type] else "value"
+        return None
+
+    def _is_color(self, value):
+        """True when the value names a color the skin or Kodi defines, in any theme, or is a hex."""
+        return (value in self.provider.get_color_labels() or value in self.addon.theme_colors
+                or is_kodi_hex(value))
+
+    def _is_numeric(self, value, value_type, number_macro=True):
+        """True when the value reads as a number, $NUMBER[] expanded if asked, or is a constant."""
+        number = extract_number_value(value) if number_macro else None
+        if not number:
+            number = value.rstrip("%r") if value_type == "position" else value
+        return is_number(number) or value in self.addon.get_constants(self.folder)
+
+    def _validate_enum_value(self, node, value, value_type, attr_name=None):
+        """Validate an enum value against ALLOWED_VALUES, reporting a miss."""
+        if value_type not in ALLOWED_VALUES or is_dynamic_expression(value):
+            return
+        if value_type == "viewtype":
+            problem = viewtype_problem(value)
+            if problem:
+                self._add_issue(node, problem, value, severity=SEVERITY_WARNING, rule="xml.unknown-viewtype")
+            return
+        problem = enum_problem(value, value_type, f"{attr_name} attribute" if attr_name else node.tag)
+        if problem:
+            self._add_issue(node, problem, value, severity=SEVERITY_ERROR, rule="xml.invalid-value",
+                            subject=attr_name or node.tag)
+
+    def _validate_brackets(self, node, text):
+        """Validate a condition, reporting it if empty or unbalanced; returns whether it passed."""
+        problem = bracket_problem(node.tag, text)
+        if problem:
+            severity, message, rule, subject = problem
+            self._add_issue(node, message, subject or "", severity=severity, rule=rule)
+        return problem is None
+
+    def _add_issue(self, node, message, identifier="", severity=SEVERITY_WARNING, *, rule, subject=None):
+        """Add an issue at the element's line; _file_issues fills in the file."""
+        issue = create_issue(
+            message=message,
+            file="",
+            line=node.sourceline,
+            type=node.tag,
+            identifier=identifier or node.tag,
+            rule=rule,
+            subject=(identifier or node.tag) if subject is None else subject,
+        )
+        issue["severity"] = severity
+        self.issues.append(issue)
