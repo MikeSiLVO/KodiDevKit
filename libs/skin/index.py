@@ -70,6 +70,92 @@ def custom_window(root, filename):
     return [str(number), str(number + 10000)], modeless
 
 
+def _custom_window_fields(root, window_ids):
+    """Id and dialog flag of a custom window file, its root tag standing in when not <window>."""
+    kind = root.get("type") or root.findtext("type") or ""
+    custom_id = window_ids[0] if window_ids else None
+    if root.tag.lower() != "window":
+        custom_id = "root:" + root.tag
+    return {'custom_id': custom_id, 'custom_dialog': kind.strip().lower() == "dialog"}
+
+
+def _written_ids(root):
+    """Control and item ids as the file writes them; Container().HasFocus() can address an item."""
+    ids = {normalize_control_id(e.get('id')) for e in root.iter('control') if e.get('id')}
+    ids.update(normalize_control_id(e.get('id')) for e in root.iter('item') if e.get('id'))
+    return ids
+
+
+def _expanded_ids(resolved):
+    """Control and item ids of the spliced window, dynamic expression ids left out."""
+    ids = set()
+    for node in resolved.iter('control'):
+        # a param the call never passed is empty in Kodi
+        ctrl_id = PARAM_PATTERN.sub("", node.get('id') or "")
+        if ctrl_id and not is_dynamic_expression(ctrl_id):
+            ids.add(normalize_control_id(ctrl_id))
+    ids.update(normalize_control_id(n.get('id')) for n in resolved.iter('item') if n.get('id'))
+    return ids
+
+
+def _view_ids(resolved):
+    """Ids of the spliced window's controls that hold a <viewtype>."""
+    return {normalize_control_id(n.get('id')) for n in resolved.iter('control')
+            if n.get('id') and n.find('viewtype') is not None}
+
+
+def _extend_usages(target, usages_by_key):
+    """Extend the target's list for each key with its usages, starting one where missing."""
+    for key, usages in usages_by_key.items():
+        target.setdefault(key, []).extend(usages)
+
+
+def _windows_by_include(window_includes):
+    """Window files per include name they call, each listed once, in first-call order."""
+    by_include = {}
+    for window_file, inc_usages in window_includes.items():
+        for inc_usage in inc_usages:
+            inc_name = inc_usage.get('name') if isinstance(inc_usage, dict) else inc_usage
+            if not inc_name:
+                continue
+            windows = by_include.setdefault(inc_name, [])
+            if window_file not in windows:
+                windows.append(window_file)
+    return by_include
+
+
+class _ParseProgress:
+    """Progress lines of the threaded parse: files parsed so far, and a heartbeat while waiting."""
+
+    HEARTBEAT = 2.0
+
+    def __init__(self, callback, total):
+        self.callback = callback
+        self.total = total
+        self.count = 0
+        self.last = time.time()
+
+    def restart(self):
+        """Start the heartbeat clock over, for the next folder's files."""
+        self.last = time.time()
+
+    def parsed(self, path, folder_size):
+        """Count a parsed file; report every third, and when the count equals the folder's size."""
+        self.count += 1
+        if self.callback and (self.count % 3 == 0 or self.count == folder_size):
+            self.callback(f"Parsed {os.path.basename(path)} ({self.count}/{self.total})")
+            self.last = time.time()
+
+    def waiting(self, paths):
+        """Name up to three files still parsing, once a heartbeat has passed with no line."""
+        if not self.callback or time.time() - self.last < self.HEARTBEAT:
+            return
+        names = ", ".join(os.path.basename(p) for p in paths[:3])
+        more = f", +{len(paths) - 3} more" if len(paths) > 3 else ""
+        self.callback(f"Processing {names}{more} ({self.count}/{self.total} done)")
+        self.last = time.time()
+
+
 class SkinIndex:
     """Walks every skin xml file once to index fonts, labels, images and control ids."""
 
@@ -80,260 +166,185 @@ class SkinIndex:
         self.include_maps = None
 
     def build_validation_index(self, progress_callback=None):
-        """Build the validation index: a threaded parse of the skin's files, then id expansion."""
+        """Build the validation index: threaded parse, id expansion, image and font file checks."""
         if progress_callback:
             progress_callback("Building validation index...")
-
-        index = {
-            'fonts_defined': {},
-            'fonts_used': {},
-            'labels_used': {},
-            'labels_untranslated': [],
-            'ids_defined': {},
-            'ids_referenced': {},
-            'window_ids': {},
-            'view_ids': {},
-            'window_includes': {},
-            'window_base_ids': {},
-            'window_expanded_ids': {},
-            'non_window_files': {},
-            'custom_modeless_files': {},
-            'custom_windows': {},
-            'custom_dialog_files': {},
-            'include_files': {},
-            'variables_defined': {},
-            'images_referenced': {},
-            'builtin_controls': self.skin.builtin_controls if hasattr(self.skin, 'builtin_controls') else {},
-            'builtin_ranges': getattr(self.skin, 'builtin_ranges', {}),
-            'builtin_filename_map': self.skin.builtin_filename_map if hasattr(self.skin, 'builtin_filename_map') else {},
-        }
-
-        for folder in self.skin.xml_folders:
-            index['fonts_defined'][folder] = {}
-            index['fonts_used'][folder] = {}
-            index['labels_used'][folder] = {}
-            index['ids_defined'][folder] = {}
-            index['ids_referenced'][folder] = {}
-            index['window_ids'][folder] = []
-            index['view_ids'][folder] = set()
-            index['window_includes'][folder] = {}
-            index['window_base_ids'][folder] = {}
-            index['window_expanded_ids'][folder] = {}
-            index['non_window_files'][folder] = set()
-            index['custom_modeless_files'][folder] = set()
-            index['custom_windows'][folder] = {}
-            index['custom_dialog_files'][folder] = set()
-            include_file_paths = getattr(self.skin, 'include_files', {}).get(folder, [])
-            folder_path = os.path.join(self.skin.path, folder)
-            index['include_files'][folder] = [os.path.relpath(p, folder_path) for p in include_file_paths]
-            index['variables_defined'][folder] = {}
-            index['images_referenced'][folder] = {}
-
-        if hasattr(self.skin, 'fonts') and self.skin.fonts:
-            for folder, font_list in self.skin.fonts.items():
-                for font_data in font_list:
-                    font_name = font_data.get('name', '').strip()
-                    if font_name and font_name not in index['fonts_defined'][folder]:
-                        index['fonts_defined'][folder][font_name] = {
-                            'file': font_data.get('file', ''),
-                            'line': font_data.get('line', 0),
-                            'filename': font_data.get('filename', ''),
-                            'size': font_data.get('size', '')
-                        }
-
-        if hasattr(self.skin, 'variable_map') and self.skin.variable_map:
-            for folder, variables_dict in self.skin.variable_map.items():
-                for var_name, (node, file_path) in variables_dict.items():
-                    index['variables_defined'][folder][var_name] = {
-                        'file': file_path,
-                        'line': getattr(node, 'sourceline', 0) or 0,
-                        'name': var_name
-                    }
-
-        file_count = 0
-        total_files = sum(len(files) for files in self.skin.window_files.values())
-
-        for folder in self.skin.xml_folders:
-            if progress_callback:
-                progress_callback(f"Processing {len(self.skin.window_files.get(folder, []))} files in {folder}...")
-
-            max_workers = self._get_optimal_workers()
-            file_paths = [
-                os.path.join(self.skin.path, folder, xml_file)
-                for xml_file in self.skin.window_files.get(folder, [])
-            ]
-
-            results_by_path = {}
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                future_to_path = {
-                    executor.submit(self._process_window_file, path, folder): path
-                    for path in file_paths
-                }
-
-                pending_futures = set(future_to_path.keys())
-                last_progress_time = time.time()
-                heartbeat_interval = 2.0
-
-                while pending_futures:
-                    done, pending_futures = wait(pending_futures, timeout=heartbeat_interval, return_when=FIRST_COMPLETED)
-
-                    for future in done:
-                        file_count += 1
-                        path = future_to_path[future]
-
-                        if progress_callback and (file_count % 3 == 0 or file_count == len(file_paths)):
-                            xml_file = os.path.basename(path)
-                            progress_callback(f"Parsed {xml_file} ({file_count}/{total_files})")
-                            last_progress_time = time.time()
-
-                        results_by_path[path] = future.result()
-
-                    if not done and progress_callback:
-                        elapsed = time.time() - last_progress_time
-                        if elapsed >= heartbeat_interval:
-                            in_progress_files = [os.path.basename(future_to_path[f]) for f in list(pending_futures)[:3]]
-                            files_str = ", ".join(in_progress_files)
-                            remaining = len(pending_futures)
-
-                            if remaining > 3:
-                                progress_callback(f"Processing {files_str}, +{remaining-3} more ({file_count}/{total_files} done)")
-                            else:
-                                progress_callback(f"Processing {files_str} ({file_count}/{total_files} done)")
-                            last_progress_time = time.time()
-
-            # merge in file order, not completion order, so issue order is stable across runs
-            for path in file_paths:
-                results = results_by_path.get(path)
-                if results:
-                    for font_name, usages in results['fonts_used'][folder].items():
-                        if font_name not in index['fonts_used'][folder]:
-                            index['fonts_used'][folder][font_name] = []
-                        index['fonts_used'][folder][font_name].extend(usages)
-
-                    for label_id, usages in results['labels_used'][folder].items():
-                        if label_id not in index['labels_used'][folder]:
-                            index['labels_used'][folder][label_id] = []
-                        index['labels_used'][folder][label_id].extend(usages)
-
-                    index['labels_untranslated'].extend(results['labels_untranslated'])
-
-                    index['ids_defined'][folder].update(results['ids_defined'][folder])
-                    for ref_id, usages in results['ids_referenced'][folder].items():
-                        if ref_id not in index['ids_referenced'][folder]:
-                            index['ids_referenced'][folder][ref_id] = []
-                        index['ids_referenced'][folder][ref_id].extend(usages)
-
-                    for window_id in results['window_ids'][folder]:
-                        if window_id not in index['window_ids'][folder]:
-                            index['window_ids'][folder].append(window_id)
-
-                    window_file = os.path.relpath(path, os.path.join(self.skin.path, folder))
-                    index['window_includes'][folder][window_file] = results['window_includes']
-                    index['window_base_ids'][folder][window_file] = results['base_ids']
-                    if results.get('root_tag') != 'window':
-                        index['non_window_files'][folder].add(window_file)
-                    if results.get('custom_modeless'):
-                        index['custom_modeless_files'][folder].add(window_file)
-                    if results.get('custom_dialog'):
-                        index['custom_dialog_files'][folder].add(window_file)
-                    if 'custom_id' in results:
-                        index['custom_windows'][folder][window_file] = results['custom_id']
-
-                    if 'view_ids' in results:
-                        index['view_ids'][folder].update(results['view_ids'])
-
-                    for img_path, usages in results.get('images_referenced', {}).get(folder, {}).items():
-                        if img_path not in index['images_referenced'][folder]:
-                            index['images_referenced'][folder][img_path] = []
-                        index['images_referenced'][folder][img_path].extend(usages)
-
-        index['include_to_windows'] = {}
-        for folder in self.skin.xml_folders:
-            index['include_to_windows'][folder] = {}
-            for window_file, inc_usages in index['window_includes'].get(folder, {}).items():
-                for inc_usage in inc_usages:
-                    inc_name = inc_usage.get('name') if isinstance(inc_usage, dict) else inc_usage
-                    if inc_name:
-                        if inc_name not in index['include_to_windows'][folder]:
-                            index['include_to_windows'][folder][inc_name] = []
-                        if window_file not in index['include_to_windows'][folder][inc_name]:
-                            index['include_to_windows'][folder][inc_name].append(window_file)
-
-        # single-threaded: the resolver keeps _source_file on itself
-        if hasattr(self.skin, 'resolver') and self.skin.resolver:
-            if progress_callback:
-                progress_callback("Resolving windows for ID extraction...")
-            report = stage_progress(progress_callback, "Resolving windows")
-            total_windows = sum(len(index['window_base_ids'].get(f, {})) for f in self.skin.xml_folders)
-            resolve_count = seen = 0
-            for folder in self.skin.xml_folders:
-                window_files = list(index['window_base_ids'].get(folder, {}).keys())
-                for window_file in window_files:
-                    seen += 1
-                    if report:
-                        report(seen, total_windows)
-                    path = os.path.join(self.skin.path, folder, window_file)
-                    root = get_root_from_file(path)
-                    if root is None or window_file in index['non_window_files'][folder]:
-                        index['window_expanded_ids'][folder][window_file] = \
-                            index['window_base_ids'][folder].get(window_file, set())
-                        continue
-
-                    if tree_needs_expansion(root):
-                        try:
-                            resolved = copy.deepcopy(root)
-                            self.skin.resolver.splice_includes(resolved, folder)
-                        except Exception:
-                            logger.debug("Resolution failed for %s, using base IDs", window_file)
-                            index['window_expanded_ids'][folder][window_file] = \
-                                index['window_base_ids'][folder].get(window_file, set())
-                            continue
-                    else:
-                        resolved = root
-
-                    expanded_ids = set()
-                    for node in resolved.iter('control'):
-                        # a param the call never passed is empty in Kodi
-                        ctrl_id = PARAM_PATTERN.sub("", node.get('id') or "")
-                        if ctrl_id and not is_dynamic_expression(ctrl_id):
-                            expanded_ids.add(normalize_control_id(ctrl_id))
-                    for node in resolved.iter('item'):
-                        item_id = node.get('id')
-                        if item_id:
-                            expanded_ids.add(normalize_control_id(item_id))
-
-                    for node in resolved.iter('control'):
-                        ctrl_id = node.get('id')
-                        if ctrl_id and node.find('viewtype') is not None:
-                            index['view_ids'][folder].add(normalize_control_id(ctrl_id))
-
-                    index['window_expanded_ids'][folder][window_file] = expanded_ids
-                    resolve_count += 1
-
-            logger.info("Resolved %d windows for ID extraction", resolve_count)
+        index = self._new_index()
+        file_count = self._parse_windows(index, progress_callback)
+        index['include_to_windows'] = {folder: _windows_by_include(index['window_includes'].get(folder, {}))
+                                       for folder in self.skin.xml_folders}
+        if getattr(self.skin, 'resolver', None):
+            self._expand_window_ids(index, progress_callback)
         else:
             # an addon window has no includes of its own to expand
             for folder in self.skin.xml_folders:
                 index['window_expanded_ids'][folder] = dict(index['window_base_ids'].get(folder, {}))
-
         if progress_callback:
             progress_callback(f"Index built successfully ({file_count} files processed)")
         logger.info("OK: Validation index built successfully (%d files + includes processed)", file_count)
+        self._index_font_xml_labels(index)
+        self._check_image_files(index, progress_callback)
+        self._check_font_files(index, progress_callback)
+        return index
 
-        # Font.xml is no window file, but its fontset idloc attributes are string ids
+    def _new_index(self):
+        """New index: defined fonts, variables and include files; other per-folder tables empty."""
+        folders = self.skin.xml_folders
+        return {
+            'fonts_defined': self._fonts_defined(),
+            'fonts_used': {folder: {} for folder in folders},
+            'labels_used': {folder: {} for folder in folders},
+            'labels_untranslated': [],
+            'ids_defined': {folder: {} for folder in folders},
+            'ids_referenced': {folder: {} for folder in folders},
+            'window_ids': {folder: [] for folder in folders},
+            'view_ids': {folder: set() for folder in folders},
+            'window_includes': {folder: {} for folder in folders},
+            'window_base_ids': {folder: {} for folder in folders},
+            'window_expanded_ids': {folder: {} for folder in folders},
+            'non_window_files': {folder: set() for folder in folders},
+            'custom_modeless_files': {folder: set() for folder in folders},
+            'custom_windows': {folder: {} for folder in folders},
+            'custom_dialog_files': {folder: set() for folder in folders},
+            'include_files': {folder: [os.path.relpath(p, os.path.join(self.skin.path, folder))
+                                       for p in getattr(self.skin, 'include_files', {}).get(folder, [])]
+                              for folder in folders},
+            'variables_defined': self._variables_defined(),
+            'images_referenced': {folder: {} for folder in folders},
+            'builtin_controls': getattr(self.skin, 'builtin_controls', {}),
+            'builtin_ranges': getattr(self.skin, 'builtin_ranges', {}),
+            'builtin_filename_map': getattr(self.skin, 'builtin_filename_map', {}),
+        }
+
+    def _fonts_defined(self):
+        """First definition of each font name per folder: its file, line, filename and size."""
+        defined = {folder: {} for folder in self.skin.xml_folders}
+        for folder, font_list in (self.skin.fonts or {}).items():
+            for font_data in font_list:
+                font_name = font_data.get('name', '').strip()
+                if font_name and font_name not in defined[folder]:
+                    defined[folder][font_name] = {
+                        'file': font_data.get('file', ''),
+                        'line': font_data.get('line', 0),
+                        'filename': font_data.get('filename', ''),
+                        'size': font_data.get('size', '')
+                    }
+        return defined
+
+    def _variables_defined(self):
+        """Each variable Kodi keeps per folder, with its file and line."""
+        defined = {folder: {} for folder in self.skin.xml_folders}
+        for folder, variables_dict in (getattr(self.skin, 'variable_map', None) or {}).items():
+            for var_name, (node, file_path) in variables_dict.items():
+                defined[folder][var_name] = {
+                    'file': file_path,
+                    'line': getattr(node, 'sourceline', 0) or 0,
+                    'name': var_name
+                }
+        return defined
+
+    def _parse_windows(self, index, progress_callback):
+        """Parse every window file on threads, merging results in file order; returns the count."""
+        progress = _ParseProgress(progress_callback, sum(len(files) for files in self.skin.window_files.values()))
+        for folder in self.skin.xml_folders:
+            files = self.skin.window_files.get(folder, [])
+            if progress_callback:
+                progress_callback(f"Processing {len(files)} files in {folder}...")
+            paths = [os.path.join(self.skin.path, folder, xml_file) for xml_file in files]
+            results_by_path = self._parse_files(folder, paths, progress)
+            # file order, not completion order: issue order must not vary between runs
+            for path in paths:
+                results = results_by_path.get(path)
+                if results:
+                    self._merge_file(index, folder, path, results)
+        return progress.count
+
+    def _parse_files(self, folder, paths, progress):
+        """Parse the folder's files on threads: results by path, None where skipped or unread."""
+        results_by_path = {}
+        with ThreadPoolExecutor(max_workers=self._get_optimal_workers()) as executor:
+            future_to_path = {executor.submit(self._process_window_file, path, folder): path for path in paths}
+            pending = set(future_to_path)
+            progress.restart()
+            while pending:
+                done, pending = wait(pending, timeout=progress.HEARTBEAT, return_when=FIRST_COMPLETED)
+                for future in done:
+                    path = future_to_path[future]
+                    progress.parsed(path, len(paths))
+                    results_by_path[path] = future.result()
+                if not done:
+                    progress.waiting([future_to_path[f] for f in pending])
+        return results_by_path
+
+    def _merge_file(self, index, folder, path, results):
+        """Merge one file's fonts, labels, ids and images into the index, under its window file."""
+        _extend_usages(index['fonts_used'][folder], results['fonts_used'][folder])
+        _extend_usages(index['labels_used'][folder], results['labels_used'][folder])
+        index['labels_untranslated'].extend(results['labels_untranslated'])
+        index['ids_defined'][folder].update(results['ids_defined'][folder])
+        _extend_usages(index['ids_referenced'][folder], results['ids_referenced'][folder])
+        window_ids = index['window_ids'][folder]
+        for window_id in results['window_ids'][folder]:
+            if window_id not in window_ids:
+                window_ids.append(window_id)
+
+        window_file = os.path.relpath(path, os.path.join(self.skin.path, folder))
+        index['window_includes'][folder][window_file] = results['window_includes']
+        index['window_base_ids'][folder][window_file] = results['base_ids']
+        if results.get('root_tag') != 'window':
+            index['non_window_files'][folder].add(window_file)
+        if results.get('custom_modeless'):
+            index['custom_modeless_files'][folder].add(window_file)
+        if results.get('custom_dialog'):
+            index['custom_dialog_files'][folder].add(window_file)
+        if 'custom_id' in results:
+            index['custom_windows'][folder][window_file] = results['custom_id']
+        if 'view_ids' in results:
+            index['view_ids'][folder].update(results['view_ids'])
+        _extend_usages(index['images_referenced'][folder], results.get('images_referenced', {}).get(folder, {}))
+
+    def _expand_window_ids(self, index, progress_callback):
+        """Expand every window's ids with its includes spliced, one window at a time."""
+        # single-threaded: the resolver keeps _source_file on itself
+        if progress_callback:
+            progress_callback("Resolving windows for ID extraction...")
+        report = stage_progress(progress_callback, "Resolving windows")
+        windows = [(folder, window_file) for folder in self.skin.xml_folders
+                   for window_file in index['window_base_ids'].get(folder, {})]
+        resolved_count = 0
+        for seen, (folder, window_file) in enumerate(windows, 1):
+            if report:
+                report(seen, len(windows))
+            resolved_count += self._expand_window(index, folder, window_file)
+        logger.info("Resolved %d windows for ID extraction", resolved_count)
+
+    def _expand_window(self, index, folder, window_file):
+        """Expand the window's ids and view ids, includes spliced; False when left as written."""
+        written = index['window_base_ids'][folder].get(window_file, set())
+        root = get_root_from_file(os.path.join(self.skin.path, folder, window_file))
+        if root is None or window_file in index['non_window_files'][folder]:
+            index['window_expanded_ids'][folder][window_file] = written
+            return False
+        resolved = root
+        if tree_needs_expansion(root):
+            try:
+                resolved = copy.deepcopy(root)
+                self.skin.resolver.splice_includes(resolved, folder)
+            except Exception:
+                logger.debug("Resolution failed for %s, using base IDs", window_file)
+                index['window_expanded_ids'][folder][window_file] = written
+                return False
+        index['view_ids'][folder].update(_view_ids(resolved))
+        index['window_expanded_ids'][folder][window_file] = _expanded_ids(resolved)
+        return True
+
+    def _index_font_xml_labels(self, index):
+        """Index the string ids each folder's Font.xml names in its fontset idloc attributes."""
         for folder in self.skin.xml_folders:
             font_path = os.path.join(self.skin.path, folder, "Font.xml")
             font_root = get_root_from_file(font_path) if os.path.isfile(font_path) else None
             if font_root is not None:
                 self._extract_labels_from_xml(font_root, font_path, folder, index)
-
-        if 'images_referenced' in index:
-            self._check_image_files(index, progress_callback)
-
-        if 'fonts_defined' in index:
-            self._check_font_files(index, progress_callback)
-
-        return index
 
     def _get_optimal_workers(self):
         """Thread count for the parse pass: a few above the core count, at most 8."""
@@ -374,11 +385,7 @@ class SkinIndex:
             window_ids, results['custom_modeless'] = custom_window(root, name)
             results['window_ids'][folder].extend(window_ids)
             if is_custom_window_file(name):
-                results['custom_id'] = window_ids[0] if window_ids else None
-                kind = root.get("type") or root.findtext("type") or ""
-                results['custom_dialog'] = kind.strip().lower() == "dialog"
-                if root.tag.lower() != "window":
-                    results['custom_id'] = "root:" + root.tag
+                results.update(_custom_window_fields(root, window_ids))
 
             self._extract_fonts_from_xml(root, path, folder, results)
             self._extract_labels_from_xml(root, path, folder, results)
@@ -388,19 +395,7 @@ class SkinIndex:
                 inc_name = elem.get('content') or elem.text or ''
                 if inc_name.strip():
                     results['window_includes'].append({'name': inc_name})
-
-            for elem in root.iter('control'):
-                ctrl_id = elem.get('id')
-                if ctrl_id:
-                    ctrl_id = normalize_control_id(ctrl_id)
-                    results['base_ids'].add(ctrl_id)
-
-            # Container().HasFocus() can address an item id
-            for item_elem in root.iter('item'):
-                item_id = item_elem.get('id')
-                if item_id:
-                    item_id = normalize_control_id(item_id)
-                    results['base_ids'].add(item_id)
+            results['base_ids'] = _written_ids(root)
 
             has_controls = root.find('.//control[@id]') is not None
 
