@@ -213,7 +213,7 @@ class XmlInterpreter:
         for child in node:
             tag = child.tag
             if tag == "control":
-                self._walk_control(child, inside_layout=False)
+                self._walk_control(child)
             elif tag == "include":
                 pass
             elif tag not in CONTROLS_CHILDREN:
@@ -231,7 +231,7 @@ class XmlInterpreter:
                     f"<{child.tag}> is not valid inside <coordinates>", rule="xml.invalid-tag",
                 )
 
-    def _walk_control(self, node, *, inside_layout: bool):
+    def _walk_control(self, node):
         """Walk a <control> as a group, container or plain control, by its type."""
         written = (node.attrib.get("type") or "").strip()
         control_type = written.lower()
@@ -240,23 +240,23 @@ class XmlInterpreter:
                                                     f'but a <default> only matches the exact string', rule="xml.type-case", subject=written)
 
         if control_type in GROUP_TYPES:
-            self._walk_group_control(node, control_type, inside_layout=inside_layout)
+            self._walk_group_control(node, control_type)
         elif control_type in CONTAINER_TYPES:
-            self._walk_container(node, control_type, inside_layout=inside_layout)
+            self._walk_container(node, control_type)
         elif control_type:
-            self._validate_control_children(node, control_type, inside_layout=inside_layout)
+            self._validate_control_children(node, control_type)
         # no type attribute: skip, the unexpanded pass reports an invalid type
 
-    def _walk_group_control(self, node, control_type: str, *, inside_layout: bool):
+    def _walk_group_control(self, node, control_type: str):
         """Walk a group control and the child controls the window loads with it."""
-        self._validate_control_children(node, control_type, inside_layout=inside_layout)
+        self._validate_control_children(node, control_type)
         for child in node:
             if child.tag == "control":
-                self._walk_control(child, inside_layout=inside_layout)
+                self._walk_control(child)
 
-    def _walk_container(self, node, control_type: str, *, inside_layout: bool):
+    def _walk_container(self, node, control_type: str):
         """Walk a container control and its layouts and static content."""
-        self._validate_control_children(node, control_type, inside_layout=inside_layout)
+        self._validate_control_children(node, control_type)
 
         valid_layouts = EPG_LAYOUT_TAGS if control_type == "epggrid" else STANDARD_LAYOUT_TAGS
 
@@ -279,7 +279,7 @@ class XmlInterpreter:
         for child in node:
             tag = child.tag
             if tag == "control":
-                self._walk_control(child, inside_layout=True)
+                self._walk_control(child)
             elif tag == "include":
                 pass
             elif tag not in LAYOUT_CHILDREN:
@@ -303,7 +303,7 @@ class XmlInterpreter:
                 elif part.tag == "onclick":
                     self._validate_label_infos(part, action=True)
 
-    def _validate_control_children(self, node, control_type: str, *, inside_layout: bool):
+    def _validate_control_children(self, node, control_type: str):
         """Validate each child against the template; flag duplicates and copies of the default."""
         subnodes = self.template_attribs.get(control_type)
         if subnodes is None:
@@ -774,7 +774,7 @@ class XmlInterpreter:
             self._add_issue(node, SEVERITY_WARNING, f'<default type="{written}"> applies only to controls '
                                                     f'written type="{written}"; Kodi matches it exactly', rule="xml.default-type-case", subject=written)
         if control_type in self.template_attribs:
-            self._validate_control_children(node, control_type, inside_layout=False)
+            self._validate_control_children(node, control_type)
 
     def _walk_variable(self, node):
         """Walk the children of <variable>."""
