@@ -510,9 +510,6 @@ class CheckerMixin:
         if obsolete:
             listitems.append(obsolete)
 
-        self._variable_cache = {name: node for name, (node, _) in
-                                getattr(self.addon, "variable_map", {}).get(folder, {}).items()}
-
         for node in root.xpath(".//include[@file]"):
             issue = check_include_file_ref(self.addon, folder, node.attrib["file"])
             if issue:

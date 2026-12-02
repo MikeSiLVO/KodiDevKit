@@ -1020,6 +1020,20 @@ class TestVariableValueValidation(ValidationTestCase):
         color_issues = [i for i in issues if "invalid color value" in i.get("message", "") and "TextColor" in i.get("message", "")]
         self.assertEqual(len(color_issues), 1, "Variable in tag text content should be validated")
 
+    def test_variable_named_like_its_folder_leaves_the_check_intact(self):
+        """A text-only variable named like its xml folder does not stop a window's check."""
+        with open(os.path.join(self.test_dir, "1080i", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write('<includes><variable name="1080i">x</variable></includes>')
+        window_path = os.path.join(self.test_dir, "1080i", "Test.xml")
+        with open(window_path, "w", encoding="utf-8") as f:
+            f.write('<window><controls><control type="label"><textcolor>notacolor</textcolor>'
+                    '</control></controls></window>')
+
+        self.provider.init_addon(self.test_dir)
+        issues = self.provider.check_file(window_path) or []
+
+        self.assertTrue(any("notacolor" in i.get("message", "") for i in issues))
+
 
 if __name__ == "__main__":
     unittest.main()
