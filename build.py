@@ -26,18 +26,12 @@ class KodidevkitBuildAddonCommand(sublime_plugin.WindowCommand):
 
     def is_visible(self):
         """True when a skin is loaded."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         return bool(addon) and addon.type == "skin"
 
     def run(self, pack_textures=True):
         """Ask where to save the zip, opening in the add-on folder, named by its id and version."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
 
@@ -72,10 +66,7 @@ class KodidevkitBuildThemeCommand(sublime_plugin.WindowCommand):
 
     def is_visible(self):
         """True for a skin with a themes folder."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return False
         theme_path = getattr(addon, "theme_path", None)
@@ -83,10 +74,7 @@ class KodidevkitBuildThemeCommand(sublime_plugin.WindowCommand):
 
     def run(self):
         """Show the skin's themes in a quick panel."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
         get_themes = getattr(addon, "get_themes", None)
@@ -106,10 +94,7 @@ class KodidevkitBuildThemeCommand(sublime_plugin.WindowCommand):
     @run_async
     def _build_theme_async(self, index: int) -> None:
         """Build the theme's images into media/<theme>.xbt and offer to open the media folder."""
-        infos = INFOS
-        if not infos:
-            return
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return
         theme_path = getattr(addon, "theme_path", None)
@@ -152,13 +137,11 @@ class KodidevkitBumpVersionCommand(sublime_plugin.WindowCommand):
 
     def is_visible(self):
         """True when an add-on is loaded."""
-        infos = INFOS
-        return bool(infos and getattr(infos, "addon", None))
+        return bool(INFOS.addon)
 
     def run(self):
         """Offer the next versions and a custom one in a quick panel."""
-        infos = INFOS
-        addon = getattr(infos, "addon", None) if infos else None
+        addon = INFOS.addon
         if not addon:
             return
         self.addon = addon

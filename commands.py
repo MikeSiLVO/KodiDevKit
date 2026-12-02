@@ -726,7 +726,7 @@ class KodidevkitOpenValidationReportCommand(sublime_plugin.WindowCommand):
         from .libs.infoprovider.provider import INFOS
         from .libs.utils.files import REPORT_NAME
 
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         if not addon:
             sublime.message_dialog("No skin project detected.\n\nPlease open a Kodi skin folder as a project.")
             return

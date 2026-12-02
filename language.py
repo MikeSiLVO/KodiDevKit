@@ -21,16 +21,10 @@ class KodidevkitReloadKodiLanguageFilesCommand(sublime_plugin.WindowCommand):
     def run(self):
         """Reload the settings, then Kodi's language files and the add-on's."""
         from .libs.kodi.jsonrpc import kodi
-        infos = INFOS
-        if infos:
-            load_settings = getattr(infos, "load_settings", None)
-            if load_settings:
-                load_settings(sublime.load_settings(SETTINGS_FILE))
+        INFOS.load_settings(sublime.load_settings(SETTINGS_FILE))
         kodi.update_labels()
-        if infos:
-            addon = getattr(infos, "addon", None)
-            if addon:
-                addon.update_labels()
+        if INFOS.addon:
+            INFOS.addon.update_labels()
 
 
 class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
@@ -39,10 +33,7 @@ class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
     def is_visible(self):
         """True when text is selected in Kodi XML or Python and the add-on has language files."""
         scope_name = self.view.scope_name(self.view.sel()[0].b)
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if addon and addon.po_files:
             if "text.xml.kodi" in scope_name or "source.python" in scope_name:
                 return self.view.sel()[0].b != self.view.sel()[0].a
@@ -50,21 +41,15 @@ class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
 
     def run(self, edit):
         """Offer exact and close label matches, and a new label, in a quick panel."""
-        infos = INFOS
-        if not infos:
-            return None
-        get_po_files = getattr(infos, "get_po_files", None)
-        if not get_po_files:
-            return None
         region = self.view.sel()[0]
         if region.begin() == region.end():
             logger.critical("Please select the complete label")
             return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         own = {id(po) for po in addon.po_files} if addon else set()
         own_name = "Skin" if addon and addon.type == "skin" else "Add-on"
         by_text = {}
-        for po_file in get_po_files():
+        for po_file in INFOS.get_po_files():
             source = own_name if id(po_file) in own else "Kodi"
             for entry in po_file:
                 if entry.msgid:
@@ -95,10 +80,7 @@ class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
         """Create the label or note this file on the picked one, then swap it in for the text."""
         if index == -1:
             return None
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.path:
             return None
         file_name = self.view.file_name()
@@ -106,18 +88,12 @@ class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
             return None
         rel_path = file_name.replace(addon.path, "").replace("\\", "/")
         if self.label_ids[index] is None:
-            create_new_label = getattr(addon, "create_new_label", None)
-            if not create_new_label:
-                return None
-            label_id = create_new_label(word=self.view.substr(region),
-                                       filepath=rel_path)
+            label_id = addon.create_new_label(word=self.view.substr(region), filepath=rel_path)
             if label_id is None:
                 return None
         else:
             label_id = self.label_ids[index][1:]
-            attach_occurrence = getattr(addon, "attach_occurrence_to_label", None)
-            if attach_occurrence:
-                attach_occurrence(label_id, rel_path)
+            addon.attach_occurrence_to_label(label_id, rel_path)
         self.view.run_command("kodidevkit_replace_text", {"label_id": label_id})
 
 
@@ -126,12 +102,6 @@ class KodidevkitReplaceTextCommand(sublime_plugin.TextCommand):
 
     def run(self, edit, label_id):
         """Replace each selection with the label's localize expression, shaped for its scope."""
-        infos = INFOS
-        if not infos:
-            return None
-        build_translate_label = getattr(infos, "build_translate_label", None)
-        if not build_translate_label:
-            return None
         for region in self.view.sel():
-            new = build_translate_label(int(label_id), self.view)
+            new = INFOS.build_translate_label(int(label_id), self.view)
             self.view.replace(edit, region, new)

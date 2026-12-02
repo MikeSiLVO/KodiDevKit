@@ -93,10 +93,7 @@ class _QuickPanelMixin:
 
     def is_visible(self):
         """True when an add-on is loaded."""
-        infos = INFOS
-        if not infos:
-            return False
-        return bool(getattr(infos, "addon", None))
+        return bool(INFOS.addon)
 
     def on_done(self, index):
         """Open the picked row's file at its line and select its identifier."""
@@ -151,10 +148,7 @@ class KodidevkitShowFontRefsCommand(_QuickPanelMixin, sublime_plugin.WindowComma
         file_name = view.file_name()
         if not file_name:
             return None
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
         font_refs = addon.resource_loader.get_font_references(addon.window_files)
@@ -195,13 +189,6 @@ class KodidevkitSearchFileForLabelsCommand(_QuickPanelMixin, sublime_plugin.Wind
         if not path:
             return None
 
-        infos = INFOS
-        if not infos:
-            return None
-        get_po_files = getattr(infos, "get_po_files", None)
-        if not get_po_files:
-            return None
-
         labels = []
         label_ids = []
         regexs = [
@@ -210,7 +197,7 @@ class KodidevkitSearchFileForLabelsCommand(_QuickPanelMixin, sublime_plugin.Wind
             r"(?:label|property|altlabel|label2)>([0-9].*?)<",
         ]
 
-        for po_file in get_po_files():
+        for po_file in INFOS.get_po_files():
             labels += [s.msgid for s in po_file]
             label_ids += [s.msgctxt for s in po_file]
 
@@ -276,7 +263,6 @@ class KodidevkitCheckVariablesCommand(_QuickPanelMixin, sublime_plugin.WindowCom
                 logger.warning(f"Unexpected progress_callback signature: {len(args)} args")
 
         try:
-            infos = INFOS
             if check_type == "file":
                 view = self.window.active_view()
                 if not view:
@@ -286,19 +272,12 @@ class KodidevkitCheckVariablesCommand(_QuickPanelMixin, sublime_plugin.WindowCom
                     return
                 logger.info("[checks] start type=file path=%s", filename)
                 self.progress.update(f"Checking file: {os.path.basename(filename)}")
-                if not infos:
-                    return
-                check_file = getattr(infos, "check_file", None)
-                nodes = [n for n in (check_file(filename) if check_file else None) or [] if not n.get("muted")]
+                nodes = [n for n in INFOS.check_file(filename) or [] if not n.get("muted")]
                 logger.info("[checks] done type=file issues=%d", len(nodes))
             else:
                 logger.info("[checks] start type=%s", check_type)
                 self.progress.update("Initializing validation...")
-
-                if not infos:
-                    return
-                get_check_listitems = getattr(infos, "get_check_listitems", None)
-                nodes = get_check_listitems(check_type, progress_callback=progress_callback) if get_check_listitems else []
+                nodes = INFOS.get_check_listitems(check_type, progress_callback=progress_callback)
                 logger.info("[checks] done type=%s issues=%d", check_type, len(nodes))
 
         except Exception as exc:
@@ -332,7 +311,7 @@ class KodidevkitCheckVariablesCommand(_QuickPanelMixin, sublime_plugin.WindowCom
             f"{label}: {len(nodes)} issue{'s' if len(nodes) != 1 else ''} found"
         )
 
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         base_dir = getattr(addon, "path", "") or "" if addon is not None else ""
 
         file_count = len({str(i.get("file", "")) for i in nodes if i.get("file")})
@@ -363,24 +342,13 @@ class KodidevkitSearchForLabelCommand(sublime_plugin.WindowCommand):
 
     def is_visible(self):
         """True when an add-on with language files is loaded."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
-        get_po_files = getattr(infos, "get_po_files", None)
-        return bool(addon) and bool(get_po_files and get_po_files())
+        return bool(INFOS.addon) and bool(INFOS.get_po_files())
 
     def run(self):
         """Show every label, once per id, in a quick panel."""
-        infos = INFOS
-        if not infos:
-            return None
-        get_po_files = getattr(infos, "get_po_files", None)
-        if not get_po_files:
-            return None
         listitems = []
         self.ids = []
-        for po_file in get_po_files():
+        for po_file in INFOS.get_po_files():
             for entry in po_file:
                 if entry.msgctxt not in self.ids:
                     self.ids.append(entry.msgctxt)
@@ -393,16 +361,12 @@ class KodidevkitSearchForLabelCommand(sublime_plugin.WindowCommand):
         """Insert the picked label's localize expression at the caret."""
         if index == -1:
             return None
-        infos = INFOS
         view = self.window.active_view()
-        if not view or not infos:
+        if not view:
             return None
         label_id = int(self.ids[index][1:])
-        build_translate_label = getattr(infos, "build_translate_label", None)
-        if not build_translate_label:
-            return None
         view.run_command("insert",
-                         {"characters": build_translate_label(label_id, view)})
+                         {"characters": INFOS.build_translate_label(label_id, view)})
 
 
 class _SearchAndInsertMixin:
@@ -413,10 +377,7 @@ class _SearchAndInsertMixin:
 
     def run(self):
         """Show the subclass's list in a quick panel."""
-        infos = INFOS
-        if not infos:
-            return None
-        self._items = getattr(infos, self._data_attr, [])
+        self._items = getattr(INFOS, self._data_attr, [])
         listitems = [[item[0], item[1]] for item in self._items]
         self.window.show_quick_panel(items=listitems,
                                      on_select=self._on_done,
@@ -479,18 +440,12 @@ class KodidevkitSearchForImageCommand(sublime_plugin.TextCommand):
 
     def is_visible(self):
         """True when the add-on has a media folder."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         return bool(addon and addon.media_path)
 
     def run(self, edit):
         """List the media files, previewing each as it is highlighted."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
         self.files = [i for i in addon.resource_loader.load_media_files(addon.media_path)]
@@ -514,10 +469,7 @@ class KodidevkitSearchForImageCommand(sublime_plugin.TextCommand):
         if index == 0:
             self.view.run_command("insert", {"characters": self.files[fileindex]})
         elif index == 1:
-            infos = INFOS
-            if not infos:
-                return
-            addon = getattr(infos, "addon", None)
+            addon = INFOS.addon
             if not addon or not addon.media_path:
                 return
             full = os.path.join(addon.media_path, self.files[fileindex])
@@ -531,10 +483,7 @@ class KodidevkitSearchForImageCommand(sublime_plugin.TextCommand):
     def show_preview(self, index):
         """Preview the highlighted media file in a transient view."""
         if index >= 0:
-            infos = INFOS
-            if not infos:
-                return
-            addon = getattr(infos, "addon", None)
+            addon = INFOS.addon
             if not addon or not addon.media_path:
                 return
             file_path = os.path.join(addon.media_path, self.files[index])
@@ -546,18 +495,12 @@ class KodidevkitSearchForFontCommand(sublime_plugin.TextCommand):
 
     def is_visible(self):
         """True when the add-on has fonts."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         return bool(addon and addon.fonts)
 
     def run(self, edit):
         """List the fonts of the current file's xml folder with their size and file."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.fonts:
             return None
         file_name = self.view.file_name()
@@ -601,12 +544,6 @@ class KodidevkitGoToTagCommand(sublime_plugin.WindowCommand):
 
     def run(self):
         """Jump to where the word under the cursor is defined, looked up in its xml folder."""
-        infos = INFOS
-        if not infos:
-            return None
-        go_to_tag = getattr(infos, "go_to_tag", None)
-        if not go_to_tag:
-            return None
         flags = sublime.CLASS_WORD_START | sublime.CLASS_WORD_END
         view = self.window.active_view()
         if not view:
@@ -614,11 +551,11 @@ class KodidevkitGoToTagCommand(sublime_plugin.WindowCommand):
         file_name = view.file_name()
         if not file_name:
             return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
-        position = go_to_tag(keyword=get_node_content(view, flags),
-                             folder=addon.xml_folder_of(file_name), kinds=_reference_kinds(view))
+        position = INFOS.go_to_tag(keyword=get_node_content(view, flags),
+                                   folder=addon.xml_folder_of(file_name), kinds=_reference_kinds(view))
         if position:
             self.window.open_file(position, sublime.ENCODED_POSITION)
 
@@ -628,10 +565,7 @@ class KodidevkitOpenSkinImageCommand(sublime_plugin.WindowCommand):
 
     def is_visible(self):
         """True when the path under the cursor names an existing file of the skin."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.media_path:
             return False
         view = self.window.active_view()
@@ -641,26 +575,17 @@ class KodidevkitOpenSkinImageCommand(sublime_plugin.WindowCommand):
                                    flags=sublime.CLASS_WORD_START | sublime.CLASS_WORD_END)
         if not content or ("/" not in content and "\\" not in content):
             return False
-        translate_path = getattr(addon, "translate_path", None)
-        if not translate_path:
-            return False
-        return os.path.exists(translate_path(content))
+        return os.path.exists(addon.translate_path(content))
 
     @run_async
     def run(self):
         """Open the image under the cursor in the system's default viewer."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
         path = get_node_content(view=self.window.active_view(),
                                 flags=sublime.CLASS_WORD_START | sublime.CLASS_WORD_END)
-        translate_path = getattr(addon, "translate_path", None)
-        if not translate_path:
-            return None
-        imagepath = translate_path(path)
+        imagepath = addon.translate_path(path)
         if not os.path.exists(imagepath):
             return None
         webbrowser.open(imagepath)
@@ -671,10 +596,7 @@ class KodidevkitPreviewImageCommand(sublime_plugin.TextCommand):
 
     def is_visible(self):
         """True when the text under the cursor looks like a path, in a skin with a media folder."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.media_path:
             return False
         flags = sublime.CLASS_WORD_START | sublime.CLASS_WORD_END
@@ -685,18 +607,12 @@ class KodidevkitPreviewImageCommand(sublime_plugin.TextCommand):
 
     def run(self, edit):
         """List the image, or each image in the folder, previewing each as it is highlighted."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
-            return None
-        translate_path = getattr(addon, "translate_path", None)
-        if not translate_path:
             return None
         flags = sublime.CLASS_WORD_START | sublime.CLASS_WORD_END
         path = get_node_content(self.view, flags)
-        imagepath = translate_path(path)
+        imagepath = addon.translate_path(path)
         if not os.path.exists(imagepath):
             return None
         if os.path.isdir(imagepath):
@@ -753,10 +669,7 @@ class KodidevkitOpenActiveWindowXmlFromRemoteCommand(sublime_plugin.WindowComman
             self.window.open_file(value)
             return
 
-        infos = INFOS
-        if not infos:
-            return
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.path:
             return
 
@@ -782,18 +695,12 @@ class KodidevkitSwitchXmlFolderCommand(_QuickPanelMixin, sublime_plugin.WindowCo
 
     def is_visible(self):
         """True for a skin with more than one xml folder."""
-        infos = INFOS
-        if not infos:
-            return False
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         return bool(addon) and len(addon.xml_folders) > 1
 
     def run(self):
         """List the xml folders, previewing the same file at the same line in each."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.path:
             return None
         view = self.window.active_view()
@@ -827,17 +734,11 @@ class KodidevkitShowDependenciesCommand(sublime_plugin.WindowCommand):
     """Command listing the Kodi repo's add-ons for this release, with mirror links."""
     def is_visible(self):
         """True when an add-on is loaded."""
-        infos = INFOS
-        if not infos:
-            return False
-        return bool(getattr(infos, "addon", None))
+        return bool(INFOS.addon)
 
     def run(self):
         """List the Kodi repo's add-ons for this release, with their versions."""
-        infos = INFOS
-        if not infos:
-            return None
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
         api_version = getattr(addon, "api_version", None)
@@ -856,10 +757,7 @@ class KodidevkitShowDependenciesCommand(sublime_plugin.WindowCommand):
         """Open the picked add-on's page on the Kodi mirror."""
         if index == -1:
             return
-        infos = INFOS
-        if not infos:
-            return
-        addon = getattr(infos, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return
         addon_id = self.ids[index]

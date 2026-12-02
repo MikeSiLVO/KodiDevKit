@@ -186,7 +186,7 @@ def _operand_clause(line_text, cursor_offset):
 
 def _skin_expressions(view):
     """`$EXP` definitions for the xml folder of the view's file."""
-    addon = getattr(INFOS, "addon", None)
+    addon = INFOS.addon
     file_name = view.file_name()
     if not addon or not file_name:
         return {}
@@ -257,7 +257,7 @@ _PARAM_REF = re.compile(r"\$PARAM\[([^\]]+)\]")
 
 def _call_verdicts(view, condition, include):
     """Verdict rows, one per way the include's calls fill the condition's $PARAM, up to a limit."""
-    addon = getattr(INFOS, "addon", None)
+    addon = INFOS.addon
     file_name = view.file_name()
     if addon is None or not file_name or getattr(addon, "include_usages", None) is None:
         return _verdict_html(STATE_NEEDS_CONTEXT, "unresolved $PARAM")
@@ -396,7 +396,7 @@ def _condition_help_text(condition):
             return None
     if not item or item.startswith("["):
         return None
-    exact, by_stem = _kodi_derived(getattr(INFOS, "conditions", []), "help", _help_index)
+    exact, by_stem = _kodi_derived(INFOS.conditions, "help", _help_index)
     return exact.get(item.lower()) or by_stem.get(_info_stem(item))
 
 
@@ -405,7 +405,7 @@ def _value_completions(text_before):
     call = re.search(r"([\w.]+)\(\w*$", text_before)
     if not call:
         return []
-    _exact, by_stem = _kodi_derived(getattr(INFOS, "conditions", []), "help", _help_index)
+    _exact, by_stem = _kodi_derived(INFOS.conditions, "help", _help_index)
     _sentence, values = _help_parts(by_stem.get(call.group(1).lower() + "()"))
     return [sublime.CompletionItem(value, annotation="value") for value in values]
 
@@ -522,21 +522,18 @@ def _apply_debug_level(settings):
 
 
 def _on_settings_changed():
-    """Reload the settings into the plugin, its debug level and the Kodi client."""
+    """Reload the settings into the plugin, its debug level, the Kodi client and its labels."""
     s = sublime.load_settings(SETTINGS_FILE)
     KodiDevKit.settings = s
 
-    # before the INFOS guard: debug output matters most when the provider failed
     try:
         _apply_debug_level(s)
     except Exception:
         pass
 
     try:
-        if not INFOS:
-            return
         from .libs.kodi.jsonrpc import KodiJsonrpc
-        kodi_client = getattr(INFOS, "kodi", None)
+        kodi_client = INFOS.kodi
         if kodi_client:
             kodi_client.load_settings(s, force=True)
         else:
@@ -625,8 +622,8 @@ def plugin_loaded():
 
 
 def _in_addon(filename):
-    """True when the file sits inside the loaded addon's folder; other files are left alone."""
-    path = getattr(getattr(INFOS, "addon", None), "path", None) if INFOS else None
+    """True when the file sits inside the loaded addon's folder."""
+    path = getattr(INFOS.addon, "path", None)
     if not path or not filename:
         return False
     root = os.path.normcase(os.path.abspath(path))
@@ -660,16 +657,15 @@ def _disk_state(addon):
 
 def _remember_disk_state():
     """Remember the modified time and size of the loaded add-on's files, for later comparison."""
-    addon = getattr(INFOS, "addon", None) if INFOS else None
+    addon = INFOS.addon
     if addon:
         _disk_states[addon.path] = _disk_state(addon)
 
 
 def _pick_up_disk_changes():
     """Pick up files changed outside the editor since the last look, reloading what they affect."""
-    infos = INFOS
-    addon = getattr(infos, "addon", None) if infos else None
-    if not infos or not addon:
+    addon = INFOS.addon
+    if not addon:
         return
     state = _disk_state(addon)
     old = _disk_states.get(addon.path)
@@ -679,7 +675,7 @@ def _pick_up_disk_changes():
     changed = sorted(p for p in state.keys() | old.keys() if state.get(p) != old.get(p))
     logger.info("reloading %d file(s) changed outside the editor", len(changed))
     if addon.xml_file in changed:
-        infos.init_addon(addon.path)
+        INFOS.init_addon(addon.path)
         _remember_disk_state()
         return
     addon.update_xml_files()
@@ -689,23 +685,20 @@ def _pick_up_disk_changes():
 
 
 def _sync_project(window):
-    """Sync the loaded addon to the window's folder and reload the Kodi client's settings."""
-    if not INFOS or window is None:
+    """Sync the addon to the window's folder, opening broken XML, and set the client log level."""
+    if window is None:
         return
     project_folder = window.extract_variables().get("folder")
     if not project_folder:
         return
-    addon = getattr(INFOS, "addon", None)
+    addon = INFOS.addon
     if not addon or getattr(addon, "path", None) != project_folder:
         logger.info("project change detected: %s", project_folder)
         init_start = time.time()
-        load_settings = getattr(INFOS, "load_settings", None)
-        init_addon = getattr(INFOS, "init_addon", None)
-        if load_settings and init_addon:
-            load_settings(KodiDevKit.settings)
-            init_addon(project_folder)
-            _remember_disk_state()
-            _show_fatal_xml_phantom()
+        INFOS.load_settings(KodiDevKit.settings)
+        INFOS.init_addon(project_folder)
+        _remember_disk_state()
+        _show_fatal_xml_phantom()
         init_elapsed = time.time() - init_start
         if init_elapsed > 1.0:
             logger.warning("init_addon SLOW: %.3fs project=%s", init_elapsed, project_folder)
@@ -1004,7 +997,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         attr_match = re.search(r'(\w+)="([^"]*?)$', text_before)
         if attr_match:
             attr_name = attr_match.group(1)
-            if ctrl_type and INFOS and node is not None:
+            if ctrl_type and node is not None:
                 attribs = INFOS.template_attribs.get(ctrl_type, {})
                 buf_tag = self._tag_from_buffer(line_text, view, point)
                 tag_key = buf_tag or node.tag
@@ -1026,7 +1019,7 @@ class KodiDevKit(sublime_plugin.EventListener):
 
         buf_tag = self._tag_from_buffer(line_text, view, point)
 
-        if ctrl_type and INFOS:
+        if ctrl_type:
             values = INFOS.template_values.get(ctrl_type, {})
             tag_key = buf_tag or (node.tag if node is not None else None)
             if tag_key:
@@ -1077,19 +1070,17 @@ class KodiDevKit(sublime_plugin.EventListener):
             return items
 
         if value_type == "controltype":
-            for ct in sorted(getattr(INFOS, "template_attribs", {}).keys()):
+            for ct in sorted(INFOS.template_attribs.keys()):
                 items.append([f"{ct}\tcontrol", ct])
             return items
 
         if value_type == "color":
-            get_colors = getattr(INFOS, "get_colors", None)
-            if get_colors:
-                seen = set()
-                for node in get_colors():
-                    name = node.get("name")
-                    if name and name not in seen:
-                        seen.add(name)
-                        items.append([f"{name}\t{node.get('content', 'color')}", name])
+            seen = set()
+            for node in INFOS.get_colors():
+                name = node.get("name")
+                if name and name not in seen:
+                    seen.add(name)
+                    items.append([f"{name}\t{node.get('content', 'color')}", name])
             return items
 
         if value_type == "font":
@@ -1120,9 +1111,7 @@ class KodiDevKit(sublime_plugin.EventListener):
     def on_query_completions(self, view, prefix, locations):
         """Completions for the caret's place in one of the loaded addon's XML files."""
         start = time.time()
-        if not INFOS:
-            return []
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return []
 
@@ -1157,12 +1146,9 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def on_selection_modified_async(self, view):
         """Schedule the tooltip for a moved caret in the add-on's files, after the set delay."""
-        if not INFOS:
-            return
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return
-        # also skips views without filenames (Find Results, scratch buffers, etc.)
         if not _in_addon(view.file_name()):
             return
         sels = view.sel()
@@ -1211,9 +1197,6 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def get_tooltip(self, view):
         """Get the tooltip body for the cursor's current context, None when nothing applies."""
-        if not INFOS:
-            return None
-
         sels = view.sel()
         if not sels:
             return None
@@ -1223,11 +1206,8 @@ class KodiDevKit(sublime_plugin.EventListener):
         line = view.line(region)
 
         if "source.python" in scope_name:
-            python_label_tooltip = getattr(INFOS, "python_label_tooltip", None)
-            if not python_label_tooltip:
-                return None
             col = region.b - line.begin()
-            return python_label_tooltip(view.substr(line), col, view.file_name() or "") or None
+            return INFOS.python_label_tooltip(view.substr(line), col, view.file_name() or "") or None
 
         if "text.xml.kodi" not in scope_name:
             return None
@@ -1289,9 +1269,9 @@ class KodiDevKit(sublime_plugin.EventListener):
 
         if "constant.other.allcaps" in scope_name:
             window_name = scope_content.lower()[1:-1]
-            window_names = getattr(INFOS, "WINDOW_NAMES", [])
+            window_names = INFOS.WINDOW_NAMES
             if window_name in window_names:
-                window_filenames = getattr(INFOS, "WINDOW_FILENAMES", [])
+                window_filenames = INFOS.WINDOW_FILENAMES
                 window_index = window_names.index(window_name)
                 if window_index < len(window_filenames):
                     return window_filenames[window_index]
@@ -1333,16 +1313,12 @@ class KodiDevKit(sublime_plugin.EventListener):
                     return str(value)
 
         if info_type == "LOCALIZE":
-            return_label = getattr(INFOS, "return_label", None)
-            if return_label:
-                return return_label(info_id)
+            return INFOS.return_label(info_id)
 
         if info_type == "ADDON" and addon_id and info_id:
-            return_addon_label = getattr(INFOS, "return_addon_label", None)
-            if return_addon_label:
-                addon_label = return_addon_label(addon_id, info_id)
-                if addon_label:
-                    return addon_label
+            addon_label = INFOS.return_addon_label(addon_id, info_id)
+            if addon_label:
+                return addon_label
 
         element = self._element_at_row(row + 1) if self.tree else None
 
@@ -1384,17 +1360,13 @@ class KodiDevKit(sublime_plugin.EventListener):
             if (content.isdigit()
                     and element is not None
                     and any(k in element.attrib for k in {"fallback", "label"})):
-                return_label = getattr(INFOS, "return_label", None)
-                if return_label:
-                    label_id = return_label(content)
-                    if label_id:
-                        return label_id
+                label_id = INFOS.return_label(content)
+                if label_id:
+                    return label_id
             if content.endswith((".png", ".jpg", ".gif")):
-                get_image_info = getattr(INFOS, "get_image_info", None)
-                if get_image_info:
-                    image_info = get_image_info(content)
-                    if image_info:
-                        return image_info
+                image_info = INFOS.get_image_info(content)
+                if image_info:
+                    return image_info
 
         if element is not None and element.tag in ("include", "font"):
             ref_name = None
@@ -1473,7 +1445,7 @@ class KodiDevKit(sublime_plugin.EventListener):
             if (parent is not None and parent.tag == "include"
                     and parent.get("content")
                     and re.search(r"[A-Za-z]", text)):
-                addon = getattr(INFOS, "addon", None)
+                addon = INFOS.addon
                 file_name = view.file_name()
                 resolver = getattr(addon, "resolve_param_role", None) if addon else None
                 if addon and resolver and file_name:
@@ -1525,38 +1497,30 @@ class KodiDevKit(sublime_plugin.EventListener):
         if element is not None and element.tag in LABEL_TAGS:
             if "$PARAM[" in selected_content:
                 return None
-            return_label = getattr(INFOS, "return_label", None)
-            if return_label:
-                label = return_label(selected_content)
-                if label:
-                    return label
+            label = INFOS.return_label(selected_content)
+            if label:
+                return label
 
         if selected_content.endswith((".png", ".gif", ".jpg")):
-            get_image_info = getattr(INFOS, "get_image_info", None)
-            if get_image_info:
-                image_info = get_image_info(selected_content)
-                if image_info:
-                    return image_info
+            image_info = INFOS.get_image_info(selected_content)
+            if image_info:
+                return image_info
 
         if element is not None and element.tag == "control":
             scope_name = view.scope_name(region.b)
             if "entity.name.tag" in scope_name and "</" not in selected_content:
                 control_type = element.get("type", "").lower()
                 if control_type in {"group", "grouplist", "list", "panel", "fixedlist", "wraplist"}:
-                    get_ancestor_info = getattr(INFOS, "get_ancestor_info", None)
-                    if get_ancestor_info:
-                        return get_ancestor_info(element)
+                    return INFOS.get_ancestor_info(element)
 
-        get_color_info_html = getattr(INFOS, "get_color_info_html", None)
-        if get_color_info_html:
-            color = get_color_info_html(selected_content.strip())
-            if color:
-                return color
+        color = INFOS.get_color_info_html(selected_content.strip())
+        if color:
+            return color
 
         # a bare name can be a constant, expression or variable
         sel = selected_content.strip()
         if sel and re.match(r"^[A-Za-z_][\w\-]*$", sel):
-            addon = getattr(INFOS, "addon", None)
+            addon = INFOS.addon
             file_name = view.file_name()
             if addon and file_name:
                 folder = addon.xml_folder_of(file_name)
@@ -1586,7 +1550,7 @@ class KodiDevKit(sublime_plugin.EventListener):
             return None
 
         raw = str(value)
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         file_name = view.file_name()
         lookup = getattr(addon, "lookup_skin_map", None) if addon else None
         if not addon or not lookup or not file_name:
@@ -1612,7 +1576,7 @@ class KodiDevKit(sublime_plugin.EventListener):
     @staticmethod
     def _popup_target(view):
         """The loaded addon and the view's resolution folder, or None."""
-        addon = getattr(INFOS, "addon", None) if INFOS else None
+        addon = INFOS.addon
         if not addon:
             return None
         file_path = view.file_name()
@@ -1663,8 +1627,6 @@ class KodiDevKit(sublime_plugin.EventListener):
     @staticmethod
     def _render_definition(content_elem, view, folder):
         """Render a definition body resolved and syntax-highlighted, plain values verbatim."""
-        resolve_xml = getattr(INFOS, "resolve_xml", None)
-
         # an element for includes, variables and defaults, XML text for fonts, else a value
         if hasattr(content_elem, 'tag'):
             root = content_elem
@@ -1688,13 +1650,12 @@ class KodiDevKit(sublime_plugin.EventListener):
                 )
 
         # resolve_xml resolves a copy, leaving root untouched
-        if resolve_xml:
-            resolved = resolve_xml(root, folder=folder)
-            if resolved is not None:
-                root = resolved
-                for el in root.iter():
-                    for attr in [a for a in el.attrib if a.startswith("_kdk_")]:
-                        del el.attrib[attr]
+        resolved = INFOS.resolve_xml(root, folder=folder)
+        if resolved is not None:
+            root = resolved
+            for el in root.iter():
+                for attr in [a for a in el.attrib if a.startswith("_kdk_")]:
+                    del el.attrib[attr]
 
         node_content = ET.tostring(root, encoding="unicode", pretty_print=True)
         if not node_content:
@@ -1865,7 +1826,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         """Answer the `kodidevkit_project` key binding context: a Kodi addon is loaded."""
         if key != "kodidevkit_project":
             return None
-        loaded = bool(INFOS and getattr(INFOS, "addon", None))
+        loaded = bool(INFOS.addon)
         if operator == sublime.OP_EQUAL:
             return loaded == operand
         if operator == sublime.OP_NOT_EQUAL:
@@ -1897,9 +1858,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         if not hasattr(self, "_modified_files"):
             self._modified_files = set()
 
-        if not INFOS:
-            return
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         if not addon or not addon.path:
             return
 
@@ -1914,9 +1873,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         import time
         save_start = time.time()
 
-        if not INFOS:
-            return None
-        addon = getattr(INFOS, "addon", None)
+        addon = INFOS.addon
         if not addon:
             return None
 
@@ -2008,8 +1965,7 @@ class KodiDevKit(sublime_plugin.EventListener):
                 )
 
                 if not is_addon_settings:
-                    check_file = getattr(INFOS, "check_file", None)
-                    all_issues = check_file(filename_full) if check_file else []
+                    all_issues = INFOS.check_file(filename_full)
 
                     # None means the file is excluded, such as one in the shortcuts folder
                     if all_issues is None:
@@ -2089,7 +2045,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         self.is_modified = bool(view.is_dirty())
 
     def check_status(self):
-        """Refresh the parsed tree, assign syntax, and re-init the addon if the project changed."""
+        """Check the active view: sync the project, reparse an add-on XML file, assign syntax."""
         start = time.time()
         window = sublime.active_window()
         if window is None:
@@ -2107,7 +2063,7 @@ class KodiDevKit(sublime_plugin.EventListener):
 
         ext = os.path.splitext(self.filename)[1].lower()
 
-        if INFOS and ext == ".xml":
+        if ext == ".xml":
             if _in_addon(self.filename):
                 parse_start = time.time()
                 self.root = get_root_from_file(self.filename)
