@@ -343,7 +343,7 @@ class SkinIndex:
         self.include_maps = None
 
     def build_validation_index(self, progress_callback=None):
-        """Build the validation index: threaded parse, id expansion, image and font file checks."""
+        """Build the validation index: parse, id expansion, Font.xml labels, image file checks."""
         if progress_callback:
             progress_callback("Building validation index...")
         index = self._new_index()
@@ -361,7 +361,6 @@ class SkinIndex:
         logger.info("OK: Validation index built successfully (%d files + includes processed)", file_count)
         self._index_font_xml_labels(index)
         self._check_image_files(index, progress_callback)
-        self._check_font_files(index, progress_callback)
         return index
 
     def _new_index(self):
@@ -665,87 +664,6 @@ class SkinIndex:
                 status, detail = files.classify(normalized, not image_path.startswith("special://skin/"))
                 checked[image_path] = {'status': status, 'detail': detail, 'normalized': normalized}
         logger.info(f"  -> Checked {checked_count} unique image references")
-
-    def _check_font_files(self, index, progress_callback=None):
-        """Check each font file against the skin's fonts folder; core fonts are checked later."""
-        if 'fonts_defined' not in index:
-            return
-
-        if progress_callback:
-            progress_callback("Checking font files on disk...")
-        logger.info("Pre-checking font file existence...")
-
-        skin_fonts_dir = os.path.join(self.skin.path, "fonts")
-        skin_files = {}
-
-        if os.path.isdir(skin_fonts_dir):
-            try:
-                for filename in os.listdir(skin_fonts_dir):
-                    file_path = os.path.join(skin_fonts_dir, filename)
-                    if os.path.isfile(file_path):
-                        skin_files[filename.casefold()] = filename
-            except Exception as e:
-                logger.warning(f"Failed to list font files: {e}")
-
-        logger.info(f"  -> Indexed {len(skin_files)} font files in fonts/ directory")
-
-        index['font_files_checked'] = {}
-
-        checked_count = 0
-
-        for folder, fonts_dict in index['fonts_defined'].items():
-            index['font_files_checked'][folder] = {}
-
-            for font_name, font_info in fonts_dict.items():
-                checked_count += 1
-                filename = font_info.get('filename', '').strip()
-
-                if not filename:
-                    index['font_files_checked'][folder][font_name] = {
-                        'status': 'no_filename',
-                        'detail': None
-                    }
-                    continue
-
-                if is_dynamic_expression(filename):
-                    index['font_files_checked'][folder][font_name] = {
-                        'status': 'dynamic',
-                        'detail': None
-                    }
-                    continue
-
-                rel_path = filename.replace("\\", "/").strip()
-                basename = os.path.basename(rel_path)
-
-                actual_filename = None
-                status = 'missing'
-                detail = None
-
-                if "/" not in rel_path:
-                    actual_filename = skin_files.get(basename.casefold())
-                    if actual_filename:
-                        if actual_filename != basename:
-                            status = 'case_mismatch'
-                            detail = actual_filename
-                        else:
-                            status = 'exact'
-                else:
-                    full_path = os.path.join(skin_fonts_dir, rel_path)
-                    if os.path.isfile(full_path):
-                        actual_filename = os.path.basename(full_path)
-                        if actual_filename != basename:
-                            status = 'case_mismatch'
-                            detail = actual_filename
-                        else:
-                            status = 'exact'
-
-                index['font_files_checked'][folder][font_name] = {
-                    'status': status,
-                    'detail': detail,
-                    'filename': filename,
-                }
-
-        logger.info(f"  -> Checked {checked_count} font file references")
 
     def _extract_id_definitions_from_xml(self, root, path, folder, index):
         """Extract every control id the file defines, with its type, and the ids that are views."""
