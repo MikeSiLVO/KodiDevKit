@@ -203,127 +203,136 @@ def _extract_type_attr(text, attr_start, attr_end):
 
 
 def _check_tag_balance(xml_file):
-    """Check tag balance: the first fault as {message, line}, or None when all match."""
+    """Check tag balance: first fault as {message, line}; None when all match or unreadable."""
     try:
         with open(xml_file, 'r', encoding='utf-8', errors='replace') as f:
             text = f.read()
     except Exception:
         return None
+    return _TagBalance(text).first_fault()
 
-    stack = []
-    i = 0
-    line = 1
 
-    while i < len(text):
-        if text[i] == '\n':
-            line += 1
-            i += 1
-            continue
+_SKIPPED =(("<!--", "-->", "Unterminated comment"),
+            ("<![CDATA[", "]]>", "Unterminated CDATA section"),
+            ("<?", "?>", "Unterminated processing instruction"))
 
-        if text[i] != '<':
-            i += 1
-            continue
+_NAME_END = (' ', '\t', '\n', '\r', '>', '/')
 
-        if text[i:i+4] == '<!--':
-            end = text.find('-->', i + 4)
-            if end == -1:
-                return {"message": "Unterminated comment", "line": line}
-            line += text[i:end+3].count('\n')
-            i = end + 3
-            continue
 
-        if text[i:i+9] == '<![CDATA[':
-            end = text.find(']]>', i + 9)
-            if end == -1:
-                return {"message": "Unterminated CDATA section", "line": line}
-            line += text[i:end+3].count('\n')
-            i = end + 3
-            continue
+class _TagBalance:
+    """Scanner pairing each opening tag with its closing one, counting lines as it goes."""
 
-        if text[i:i+2] == '<?':
-            end = text.find('?>', i + 2)
-            if end == -1:
-                return {"message": "Unterminated processing instruction", "line": line}
-            line += text[i:end+2].count('\n')
-            i = end + 2
-            continue
+    def __init__(self, text):
+        self.text = text
+        self.pos = 0
+        self.line = 1
+        self.stack = []
 
-        tag_start_line = line
+    def first_fault(self):
+        """The first unbalanced or unterminated markup as {message, line}; None when all match."""
+        while self.pos < len(self.text):
+            if self.text[self.pos] != '<':
+                if self.text[self.pos] == '\n':
+                    self.line += 1
+                self.pos += 1
+                continue
+            fault = self._markup()
+            if fault:
+                return fault
+        if self.stack:
+            open_name, open_line, _ = self.stack[-1]
+            return {"message": f"Unclosed <{open_name}> at end of file", "line": open_line}
+        return None
 
-        if text[i:i+2] == '</':
-            end = text.find('>', i + 2)
-            if end == -1:
-                return {"message": "Unterminated closing tag", "line": line}
-            line += text[i:end+1].count('\n')
-            tag_name = text[i+2:end].strip()
-            i = end + 1
+    def _markup(self):
+        """Move past the markup at the position; a fault when it breaks the balance."""
+        for opener, closer, message in _SKIPPED:
+            if self.text.startswith(opener, self.pos):
+                return self._skip(len(opener), closer, message)
+        if self.text.startswith('</', self.pos):
+            return self._close_tag()
+        return self._open_tag()
 
-            if not stack:
-                return {"message": f"Unexpected closing tag </{tag_name}>", "line": tag_start_line}
-            open_name, open_line, _ = stack[-1]
-            if tag_name != open_name:
-                return {
-                    "message": f"Unclosed <{open_name}> (expected </{open_name}>, got </{tag_name}>)",
-                    "line": open_line,
-                }
-            stack.pop()
-            continue
+    def _skip(self, start, closer, message):
+        """Skip a comment, CDATA section or instruction; the fault when it never ends."""
+        end = self.text.find(closer, self.pos + start)
+        if end == -1:
+            return {"message": message, "line": self.line}
+        end += len(closer)
+        self.line += self.text.count('\n', self.pos, end)
+        self.pos = end
+        return None
 
-        j = i + 1
-        while j < len(text) and text[j] not in (' ', '\t', '\n', '\r', '>', '/'):
-            j += 1
-        tag_name = text[i+1:j]
+    def _close_tag(self):
+        """Pop the tag a closing tag ends; a fault when it is unterminated or not the innermost."""
+        start_line = self.line
+        end = self.text.find('>', self.pos + 2)
+        if end == -1:
+            return {"message": "Unterminated closing tag", "line": self.line}
+        self.line += self.text.count('\n', self.pos, end + 1)
+        name = self.text[self.pos + 2:end].strip()
+        self.pos = end + 1
+        if not self.stack:
+            return {"message": f"Unexpected closing tag </{name}>", "line": start_line}
+        open_name, open_line, _ = self.stack[-1]
+        if name != open_name:
+            return {"message": f"Unclosed <{open_name}> (expected </{open_name}>, got </{name}>)",
+                    "line": open_line}
+        self.stack.pop()
+        return None
 
-        if not tag_name or not tag_name[0].isalpha():
-            i = j
-            continue
+    def _open_tag(self):
+        """Push an opening tag; a fault when it never ends or is a control in a non-group one."""
+        text, start_line = self.text, self.line
+        name_end = self.pos + 1
+        while name_end < len(text) and text[name_end] not in _NAME_END:
+            name_end += 1
+        name = text[self.pos + 1:name_end]
+        if not name or not name[0].isalpha():
+            self.pos = name_end
+            return None
+        end = self._tag_end(name_end)
+        if end >= len(text):
+            return {"message": f"Unterminated tag <{name}>", "line": start_line}
+        self.pos = end + 1
+        if end > 0 and text[end - 1] == '/':
+            return None
+        type_attr = ""
+        if name == "control":
+            type_attr = _extract_type_attr(text, name_end, end)
+            fault = self._nested_control_fault()
+            if fault:
+                return fault
+        self.stack.append((name, start_line, type_attr))
+        return None
 
+    def _tag_end(self, start):
+        """Index of the '>' ending a tag, or past the text; counts the lines up to it."""
+        text, k = self.text, start
         # attribute values may hold > or a newline
-        k = j
         while k < len(text):
-            if text[k] == '"':
+            if text[k] in ('"', "'"):
+                quote = text[k]
                 k += 1
-                while k < len(text) and text[k] != '"':
+                while k < len(text) and text[k] != quote:
                     if text[k] == '\n':
-                        line += 1
-                    k += 1
-            elif text[k] == "'":
-                k += 1
-                while k < len(text) and text[k] != "'":
-                    if text[k] == '\n':
-                        line += 1
+                        self.line += 1
                     k += 1
             elif text[k] == '>':
                 break
             elif text[k] == '\n':
-                line += 1
+                self.line += 1
             k += 1
+        return k
 
-        if k >= len(text):
-            return {"message": f"Unterminated tag <{tag_name}>", "line": tag_start_line}
-
-        self_closing = k > 0 and text[k-1] == '/'
-        i = k + 1
-
-        if not self_closing:
-            type_attr = ""
-            if tag_name == "control":
-                type_attr = _extract_type_attr(text, j, k)
-                if stack and stack[-1][0] == "control" and stack[-1][2]:
-                    top_type = stack[-1][2]
-                    # only the group types nest controls
-                    if top_type not in ("group", "grouplist", "groupmask"):
-                        return {
-                            "message": f"Unclosed <control type=\"{top_type}\">",
-                            "line": stack[-1][1],
-                        }
-            stack.append((tag_name, tag_start_line, type_attr))
-
-    if stack:
-        open_name, open_line, _ = stack[-1]
-        return {"message": f"Unclosed <{open_name}> at end of file", "line": open_line}
-
-    return None
+    def _nested_control_fault(self):
+        """Fault for a control opened inside a typed control that is not a group type."""
+        if self.stack and self.stack[-1][0] == "control" and self.stack[-1][2]:
+            top_type = self.stack[-1][2]
+            # only the group types nest controls
+            if top_type not in ("group", "grouplist", "groupmask"):
+                return {"message": f"Unclosed <control type=\"{top_type}\">", "line": self.stack[-1][1]}
+        return None
 
 
 def get_root_from_file(xml_file):
