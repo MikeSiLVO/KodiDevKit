@@ -88,15 +88,26 @@ def header_fault(text):
 
 def _entry_faults(entry, source):
     """Faults of one empty-line-separated entry, each field reported at its first bad line."""
-    string_id = None
-    fields, current = [], None
+    string_id, later_ids, fields = _entry_fields(entry)
+    for number, later_id in later_ids:
+        # Kodi keeps the first string id of an entry and never loads a later one
+        yield number, later_id, "merged", "empty" if source else "english"
+    # Kodi reads msgid for the source language, msgstr and msgid for a translation
+    wanted = ("msgid",) if source else ("msgid", "msgstr")
+    for name, parts in fields:
+        effects = _stop_effects(source, name, string_id is not None and name in wanted)
+        yield from _field_faults(parts, string_id, effects)
+
+
+def _entry_fields(entry):
+    """An entry's string id, later ids as (line, id), and each field's first copy with its lines."""
+    string_id, later_ids, fields, current = None, [], [], None
     for number, line in entry:
         found = _STRING_ID.match(line)
         if found and string_id is None:
             string_id = found.group(1)
         elif found:
-            # Kodi keeps the first string id of an entry and never loads a later one
-            yield number, found.group(1), "merged", "empty" if source else "english"
+            later_ids.append((number, found.group(1)))
         found = _FIELD.match(line)
         if found:
             # Kodi reads the first copy of a field; the text after exactly one space is the string
@@ -106,28 +117,36 @@ def _entry_faults(entry, source):
                 fields.append(current)
         elif line.startswith('"') and current:
             current[1].append((number, line, line))
-    # Kodi reads msgid for the source language, msgstr and msgid for a translation
-    wanted = ("msgid",) if source else ("msgid", "msgstr")
-    for name, parts in fields:
-        read, stopped = "", string_id is None or name not in wanted
-        for number, value, as_kodi in parts:
-            problem = _string_fault(value) if value.startswith('"') else "unclosed"
-            if not stopped and not (len(as_kodi) > 1 and as_kodi[0] == as_kodi[-1] == '"'):
-                stopped = True
-                if source:
-                    effect = "cut" if read else "empty"
-                elif name == "msgstr":
-                    effect = "cut" if read else "english"
-                else:
-                    effect = "english" if read else None
-                if effect:
-                    yield number, string_id, problem or "spaces", effect
-                    break
-            if problem not in (None, "spaces"):
-                yield number, string_id, problem, None
-                break
-            if not stopped:
-                read += as_kodi[1:-1]
+    return string_id, later_ids, fields
+
+
+def _stop_effects(source, name, read_by_kodi):
+    """Kodi's effects when its field read stops after some text and before any, None for none."""
+    if not read_by_kodi:
+        return None, None
+    if source:
+        return "cut", "empty"
+    if name == "msgstr":
+        return "cut", "english"
+    return "english", None
+
+
+def _field_faults(parts, string_id, effects):
+    """Faults of one field's lines: where Kodi's read stops, else the first line it cannot parse."""
+    read, stopped = "", False
+    for number, value, as_kodi in parts:
+        problem = _string_fault(value) if value.startswith('"') else "unclosed"
+        if not stopped and not (len(as_kodi) > 1 and as_kodi[0] == as_kodi[-1] == '"'):
+            stopped = True
+            effect = effects[0] if read else effects[1]
+            if effect:
+                yield number, string_id, problem or "spaces", effect
+                return
+        if problem not in (None, "spaces"):
+            yield number, string_id, problem, None
+            return
+        if not stopped:
+            read += as_kodi[1:-1]
 
 
 def get_po_file(po_file_path):
