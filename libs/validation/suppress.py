@@ -71,6 +71,32 @@ class Suppressions:
         self.faults.append(create_issue(message, file=path, line=line, severity=SEVERITY_WARNING,
                                         rule=rule, subject=""))
 
+    def add_directives(self, path, number, line):
+        """Add the mutes of each directive on the file's numbered line, and its faults."""
+        matches = list(DIRECTIVE.finditer(line))
+        if not matches:
+            return
+        # a directive alone covers the line below
+        alone = not DIRECTIVE.sub("", line).strip()
+        for match in matches:
+            self._add_directive(path, number, number + 1 if alone else number, match)
+
+    def _add_directive(self, path, number, muted_line, match):
+        """Add one directive's mute, file-wide or for one line; a fault if it mutes less."""
+        categories = _categories(match.group(2))
+        reason = (match.group(3) or "").strip()
+        unknown = _unknown(match.group(2))
+        if unknown:
+            self.add_fault(path, number, "xml.ignore-unknown-check", f"kdk-ignore names a check that does not exist: "
+                                         f"{', '.join(unknown)}. The checks are {', '.join(CHECKS)}")
+            categories -= {normalize(name) for name in unknown}
+        if match.group(1) and (ALL in categories or not reason):
+            self.add_fault(path, number, "xml.ignore-file-incomplete", FILE_FAULT)
+        elif categories and match.group(1):
+            self.add_file(path, categories, number, reason)
+        elif categories:
+            self.add_line(path, muted_line, categories, number, reason)
+
     def faults_in(self, path=None):
         """Warnings for directives that mute less than they say, in the file or in all of them."""
         if path is None:
@@ -131,32 +157,8 @@ def scan(paths):
 
         if "kdk-ignore" not in text.lower():
             continue
-
         for number, line in enumerate(text.splitlines(), 1):
-            matches = list(DIRECTIVE.finditer(line))
-            if not matches:
-                continue
-
-            # a directive alone covers the line below
-            alone = not DIRECTIVE.sub("", line).strip()
-
-            for match in matches:
-                categories = _categories(match.group(2))
-                reason = (match.group(3) or "").strip()
-                unknown = _unknown(match.group(2))
-                if unknown:
-                    found.add_fault(path, number, "xml.ignore-unknown-check", f"kdk-ignore names a check that does not exist: "
-                                                  f"{', '.join(unknown)}. The checks are {', '.join(CHECKS)}")
-                    categories -= {normalize(name) for name in unknown}
-                if match.group(1) and (ALL in categories or not reason):
-                    found.add_fault(path, number, "xml.ignore-file-incomplete", FILE_FAULT)
-                elif not categories:
-                    continue
-                elif match.group(1):
-                    found.add_file(path, categories, number, reason)
-                else:
-                    found.add_line(path, number + 1 if alone else number, categories, number, reason)
-
+            found.add_directives(path, number, line)
     return found
 
 
