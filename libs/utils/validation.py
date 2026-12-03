@@ -304,51 +304,66 @@ _EMPTY_ACTION = re.compile(r"Use 'noop' for an empty <(\w+)>$")
 def merge_include_issues(issues):
     """Merge an include fault's per-call rows into one at its line, except a $PARAM a call fills."""
     sources = {}
-
-    def source_line(path, line):
-        if path not in sources:
-            try:
-                with open(path, encoding="utf-8", errors="replace") as f:
-                    sources[path] = f.read().splitlines()
-            except OSError:
-                sources[path] = []
-        text = sources[path]
-        return text[line - 1] if 0 < line <= len(text) else ""
-
     merged = {}
     result = []
     for issue in issues:
-        inc_file, inc_line = issue.get("include_file"), issue.get("include_line")
-        message = _FROM_INCLUDE.sub("", issue["message"])
-        empty_action = _EMPTY_ACTION.match(message)
-        line_text = source_line(inc_file, inc_line) if inc_file and inc_line else ""
-        # an empty action's $PARAM is the one in its text, not one in its condition
-        param = PARAM_PATTERN.search(line_text.split(">", 1)[-1] if empty_action else line_text)
-        from_param = issue.pop("from_param", None)
-        if from_param is None:
-            # a check that names no part of the element goes by any $PARAM on its line
-            from_param = bool(param) and not empty_action
-        # a $PARAM value is written at the call site, the line to fix, unless no call passes one
-        if not (inc_file and inc_line) or from_param:
+        message = _merged_message(issue, issue.pop("from_param", None), sources)
+        if message is None:
             result.append(issue)
             continue
-        if param and empty_action:
-            message = (f"<{empty_action.group(1)}> is empty where a call passes no {param.group(1)}; "
-                       f"give the {param.group(1)} param a default of noop")
-        call = (issue.get("call_file") or issue.get("file"), issue.get("line"))
-        group = merged.get((inc_file, inc_line, message))
-        if group is None:
-            group = {k: v for k, v in issue.items() if k not in ("include_file", "include_line")}
-            group.update(file=inc_file, filename=os.path.basename(inc_file), line=inc_line,
-                         message=message, call_file=call[0], call_line=call[1])
-            merged[(inc_file, inc_line, message)] = (group, set())
-            result.append(group)
-        else:
-            group = group[0]
-        merged[(inc_file, inc_line, message)][1].add(call)
+        key = (issue["include_file"], issue["include_line"], message)
+        if key not in merged:
+            merged[key] = (_merged_row(issue, *key), set())
+            result.append(merged[key][0])
+        group, calls = merged[key]
+        calls.add((issue.get("call_file") or issue.get("file"), issue.get("line")))
         if issue.get("severity") == "error":
             group["severity"] = "error"
+    return _counted_groups(result, merged)
 
+
+def _source_line(sources, path, line):
+    """Text of the file's line, empty past its end; each file read once into the cache."""
+    if path not in sources:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                sources[path] = f.read().splitlines()
+        except OSError:
+            sources[path] = []
+    text = sources[path]
+    return text[line - 1] if 0 < line <= len(text) else ""
+
+
+def _merged_message(issue, from_param, sources):
+    """Message an include fault's row merges under; None for a row that stays at its call."""
+    inc_file, inc_line = issue.get("include_file"), issue.get("include_line")
+    message = _FROM_INCLUDE.sub("", issue["message"])
+    empty_action = _EMPTY_ACTION.match(message)
+    line_text = _source_line(sources, inc_file, inc_line) if inc_file and inc_line else ""
+    # an empty action's $PARAM is the one in its text, not one in its condition
+    param = PARAM_PATTERN.search(line_text.split(">", 1)[-1] if empty_action else line_text)
+    if from_param is None:
+        # a check that names no part of the element goes by any $PARAM on its line
+        from_param = bool(param) and not empty_action
+    # a $PARAM value is written at the call site, the line to fix, unless no call passes one
+    if not (inc_file and inc_line) or from_param:
+        return None
+    if param and empty_action:
+        return (f"<{empty_action.group(1)}> is empty where a call passes no {param.group(1)}; "
+                f"give the {param.group(1)} param a default of noop")
+    return message
+
+
+def _merged_row(issue, inc_file, inc_line, message):
+    """Row for a fault at the include's line, keeping the call it came from."""
+    row = {k: v for k, v in issue.items() if k not in ("include_file", "include_line")}
+    row.update(file=inc_file, filename=os.path.basename(inc_file), line=inc_line, message=message,
+               call_file=issue.get("call_file") or issue.get("file"), call_line=issue.get("line"))
+    return row
+
+
+def _counted_groups(result, merged):
+    """Rows minus merged ones a direct row repeats; each other merged row names its window count."""
     direct = {(i["file"], i["line"], i["message"]) for i in result if "call_line" not in i}
     dropped = set()
     for key, (group, calls) in merged.items():
