@@ -51,6 +51,17 @@ def _pair_key(span):
     return span[start:equals]
 
 
+def _key_after(key, *spans):
+    """Query key open after the texts: the last pair one opens, None between pairs, else as is."""
+    for span in spans:
+        pair_key = _pair_key(span)
+        if pair_key is not None:
+            key = pair_key
+        elif _between_pairs(span):
+            key = None
+    return key
+
+
 def _between_pairs(span):
     """True when the text ends past an '&' or '?' with no '=' after it."""
     last = max(span.rfind("&"), span.rfind("?"))
@@ -83,30 +94,47 @@ def value_sources(paths):
         if root is None:
             continue
         for element in root.iter():
-            if not isinstance(element.tag, str):
-                continue
-            if element.tag == "property" and element.get("name") and element.getparent().tag == "item":
-                control = next(element.iterancestors("control"), None)
-                if control is not None and (control.get("id") or "").isdigit():
-                    key = f"item:{control.get('id')}:{element.get('name').casefold()}"
-                    sources.setdefault(key, []).append(element.text or "")
-            parent = element.getparent()
-            if element.tag == "content" and parent is not None and parent.tag == "control":
-                control_id = parent.get("id") or ""
-                if control_id.isdigit():
-                    sources.setdefault(f"content:{control_id}", []).append((element.text or "").strip())
-            for text in [element.text or ""] + list(element.attrib.values()):
-                for name, args in builtin_calls(text, ("SetProperty", "Skin.SetString")):
-                    if not args or "$" in args[0]:
-                        continue
-                    if name.lower() == "setproperty":
-                        key, value = "property:" + args[0].casefold(), args[1] if len(args) > 1 else ""
-                    else:
-                        key, value = "skin:" + args[0].casefold(), args[1] if len(args) > 1 else "keyboard"
+            if isinstance(element.tag, str):
+                for key, value in _stored_values(element):
                     sources.setdefault(key, []).append(value)
-                for found in _ENCODER.finditer(text):
-                    sources.setdefault("property:" + found.group(1).casefold(), []).append("encoded")
     return sources
+
+
+def _stored_values(element):
+    """Yield (key, value) per value a tag stores: item property, static content, set calls."""
+    item_key = _item_property_key(element)
+    if item_key:
+        yield item_key, element.text or ""
+    parent = element.getparent()
+    if element.tag == "content" and parent is not None and parent.tag == "control":
+        control_id = parent.get("id") or ""
+        if control_id.isdigit():
+            yield f"content:{control_id}", (element.text or "").strip()
+    for text in [element.text or ""] + list(element.attrib.values()):
+        yield from _set_values(text)
+
+
+def _item_property_key(element):
+    """Key of a static list item's property, by list id and name; None for any other element."""
+    if element.tag != "property" or not element.get("name") or element.getparent().tag != "item":
+        return None
+    control = next(element.iterancestors("control"), None)
+    if control is None or not (control.get("id") or "").isdigit():
+        return None
+    return f"item:{control.get('id')}:{element.get('name').casefold()}"
+
+
+def _set_values(text):
+    """Yield (key, value) per property or skin string a set call or the encoder sets."""
+    for name, args in builtin_calls(text, ("SetProperty", "Skin.SetString")):
+        if not args or "$" in args[0]:
+            continue
+        if name.lower() == "setproperty":
+            yield "property:" + args[0].casefold(), args[1] if len(args) > 1 else ""
+        else:
+            yield "skin:" + args[0].casefold(), args[1] if len(args) > 1 else "keyboard"
+    for found in _ENCODER.finditer(text):
+        yield "property:" + found.group(1).casefold(), "encoded"
 
 
 class UrlValues:
@@ -152,23 +180,22 @@ class UrlValues:
                 return
             # an $INFO prefix such as ,&query=, opens its own pair
             prefix = body.split(",")[1] if found.group(2) == "INFO" and "," in body else ""
-            for span in (text[pos:found.start()], prefix):
-                pair_key = _pair_key(span)
-                if pair_key is not None:
-                    key = pair_key
-                elif _between_pairs(span):
-                    key = None
+            key = _key_after(key, text[pos:found.start()], prefix)
             pos = found.end() + len(body) + 1
-            expression, keyword, name = found.group(0) + body + "]", found.group(0)[:-1], body.strip()
-            if found.group(2) == "VAR" and name in self.variables and name not in seen:
-                for value in self.variables[name]:
-                    if key and _DATA_SEPARATOR.search(value):
-                        yield expression, keyword, RAW, variable
-                    yield from self._query_faults(value, 0, key, variable or expression, seen | {name})
-            elif key and key.lower() not in _TOKEN_KEYS:
-                kind = self._expression_kind(found.group(2), body, frozenset())
-                if kind != SAFE:
-                    yield expression, keyword, kind, variable
+            yield from self._expression_faults(found, body, key, variable, seen)
+
+    def _expression_faults(self, found, body, key, variable, seen):
+        """Faults of one $INFO[] or $VAR[] in query text, a $VAR[] followed into its values."""
+        expression, keyword, name = found.group(0) + body + "]", found.group(0)[:-1], body.strip()
+        if found.group(2) == "VAR" and name in self.variables and name not in seen:
+            for value in self.variables[name]:
+                if key and _DATA_SEPARATOR.search(value):
+                    yield expression, keyword, RAW, variable
+                yield from self._query_faults(value, 0, key, variable or expression, seen | {name})
+        elif key and key.lower() not in _TOKEN_KEYS:
+            kind = self._expression_kind(found.group(2), body, frozenset())
+            if kind != SAFE:
+                yield expression, keyword, kind, variable
 
     def _expression_kind(self, keyword, body, seen):
         """Kind of one $INFO[] or $VAR[] body: raw or typed text, an unseen source, or safe."""
