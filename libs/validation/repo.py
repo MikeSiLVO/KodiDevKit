@@ -154,8 +154,8 @@ class ValidationRepo:
                           _plain_schema_error(error.message))
 
     def _check_artwork(self, root):
-        """Check declared artwork exists with an accepted type, size, file size and transparency."""
-        for kind, (extensions, sizes, max_kb, transparent) in ARTWORK.items():
+        """Check each artwork kind's declared images, and flag icon or fanart left undeclared."""
+        for kind, spec in ARTWORK.items():
             images = [node.text for node in root.findall(f"extension/assets/{kind}")]
             fallback = {"icon": "icon.png", "fanart": "fanart.jpg"}.get(kind) if not images else None
             if fallback:
@@ -163,25 +163,30 @@ class ValidationRepo:
                     self._add(fallback, 0, "repo.undeclared-asset", f"{fallback} should be declared in addon.xml <assets>")
                 continue
             for image in images:
-                if not image or not image.strip():
-                    self._add("addon.xml", 0, "repo.empty-asset", f"empty <{kind}> tag in <assets>", kind)
-                    continue
-                path = os.path.join(self.addon.path, image.strip())
-                if not os.path.isfile(path):
-                    self._add("addon.xml", 0, "repo.missing-asset", f"{kind} {image.strip()} does not exist", kind)
-                    continue
-                ext = os.path.splitext(path)[1].lower()
-                if ext not in extensions:
-                    self._add(image.strip(), 0, "repo.asset-type", f"{kind} must be {'/'.join(extensions)}, not {ext}", kind)
-                dims = dict(get_image_info(path)).get("Dimensions", "")
-                if dims and tuple(int(v) for v in dims.split("x")) not in sizes:
-                    allowed = " or ".join(f"{w}x{h}" for w, h in sizes)
-                    self._add(image.strip(), 0, "repo.asset-size", f"{kind} is {dims}, the repo accepts {allowed}", kind)
-                if max_kb and os.path.getsize(path) > max_kb * 1024:
-                    self._add(image.strip(), 0, "repo.asset-file-size",
-                              f"{kind} is {os.path.getsize(path) // 1024}KB, over {max_kb}KB", kind)
-                if ext == ".png" and transparent is not None:
-                    self._check_transparency(image.strip(), path, kind, transparent)
+                self._check_image(kind, image, spec)
+
+    def _check_image(self, kind, image, spec):
+        """Check a declared image exists, then its type, size, file size and transparency."""
+        extensions, sizes, max_kb, transparent = spec
+        if not image or not image.strip():
+            self._add("addon.xml", 0, "repo.empty-asset", f"empty <{kind}> tag in <assets>", kind)
+            return
+        rel = image.strip()
+        path = os.path.join(self.addon.path, rel)
+        if not os.path.isfile(path):
+            self._add("addon.xml", 0, "repo.missing-asset", f"{kind} {rel} does not exist", kind)
+            return
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in extensions:
+            self._add(rel, 0, "repo.asset-type", f"{kind} must be {'/'.join(extensions)}, not {ext}", kind)
+        dims = dict(get_image_info(path)).get("Dimensions", "")
+        if dims and tuple(int(v) for v in dims.split("x")) not in sizes:
+            allowed = " or ".join(f"{w}x{h}" for w, h in sizes)
+            self._add(rel, 0, "repo.asset-size", f"{kind} is {dims}, the repo accepts {allowed}", kind)
+        if max_kb and os.path.getsize(path) > max_kb * 1024:
+            self._add(rel, 0, "repo.asset-file-size", f"{kind} is {os.path.getsize(path) // 1024}KB, over {max_kb}KB", kind)
+        if ext == ".png" and transparent is not None:
+            self._check_transparency(rel, path, kind, transparent)
 
     def _check_transparency(self, rel, path, kind, wanted):
         """Check an image is solid or transparent, as the add-on checker wants for that artwork."""
@@ -222,37 +227,48 @@ class ValidationRepo:
         """Check language folder names, en_gb (under language/ for a skin) and each strings.po."""
         found_en_gb, stray_en_gb = False, None
         skin = getattr(self.addon, "type", None) == "skin"
-        for base in ("language", os.path.join("resources", "language")):
-            base_path = os.path.join(self.addon.path, base)
-            if not os.path.isdir(base_path):
+        for base, folder, rel, folder_path in self._language_folders():
+            code = self._check_language_folder(folder, rel)
+            if code is None:
                 continue
-            for folder in sorted(os.listdir(base_path)):
-                if not os.path.isdir(os.path.join(base_path, folder)):
-                    continue
-                rel = os.path.join(base, folder).replace("\\", "/")
-                if not folder.startswith("resource.language."):
-                    self._add(rel, 0, "repo.language-layout", f"{rel} uses the old language folder layout; use resource.language.<code>")
-                    continue
-                code = folder[len("resource.language."):]
-                if not LANG_CODE.match(code):
-                    self._add(rel, 0, "repo.language-code", f"{code} is not a valid language code", code)
-                if folder != folder.lower():
-                    self._add(rel, 0, "repo.language-case",
-                              f"{rel} should be {folder.lower()}; Weblate takes both cases for one language "
-                              f"and re-creates the old folder", folder)
-                if code.lower() == "en_gb" and skin and base != "language":
-                    stray_en_gb = rel
-                else:
-                    found_en_gb |= code.lower() == "en_gb"
-                po = os.path.join(base_path, folder, "strings.po")
-                if os.path.isfile(po):
-                    self._check_po(rel + "/strings.po", po)
+            if code.lower() == "en_gb" and skin and base != "language":
+                stray_en_gb = rel
+            else:
+                found_en_gb |= code.lower() == "en_gb"
+            po = os.path.join(folder_path, "strings.po")
+            if os.path.isfile(po):
+                self._check_po(rel + "/strings.po", po)
         if not found_en_gb and stray_en_gb:
             self._add("addon.xml", 0, "repo.no-en-gb",
                       f"no language/resource.language.en_gb folder; Kodi reads a skin's strings from language/, "
                       f"so the ones in {stray_en_gb} are lost on Kodi 21 and after a skin reload on Kodi 22")
         elif not found_en_gb:
             self._add("addon.xml", 0, "repo.no-en-gb", "no resource.language.en_gb folder with the default strings")
+
+    def _language_folders(self):
+        """Yield (base, name, rel path, path) per folder in language/ or resources/language/."""
+        for base in ("language", os.path.join("resources", "language")):
+            base_path = os.path.join(self.addon.path, base)
+            if not os.path.isdir(base_path):
+                continue
+            for folder in sorted(os.listdir(base_path)):
+                path = os.path.join(base_path, folder)
+                if os.path.isdir(path):
+                    yield base, folder, os.path.join(base, folder).replace("\\", "/"), path
+
+    def _check_language_folder(self, folder, rel):
+        """Check a language folder's layout, code and case; its code, or None for a wrong layout."""
+        if not folder.startswith("resource.language."):
+            self._add(rel, 0, "repo.language-layout", f"{rel} uses the old language folder layout; use resource.language.<code>")
+            return None
+        code = folder[len("resource.language."):]
+        if not LANG_CODE.match(code):
+            self._add(rel, 0, "repo.language-code", f"{code} is not a valid language code", code)
+        if folder != folder.lower():
+            self._add(rel, 0, "repo.language-case",
+                      f"{rel} should be {folder.lower()}; Weblate takes both cases for one language "
+                      f"and re-creates the old folder", folder)
+        return code
 
     def _check_po(self, rel, path):
         """Check a strings.po is UTF-8, has Kodi's header, no BOM or duplicate ids, and parses."""
