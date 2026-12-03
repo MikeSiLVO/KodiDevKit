@@ -36,7 +36,7 @@ from .constants import (
     NOOP_TAGS,
     LABEL_READ_TAGS,
     REPEATABLE_TAGS,
-    is_read_copy,
+    is_read_once_copy,
     attribute_bool_problem,
     bracket_problem,
     enum_problem,
@@ -370,12 +370,7 @@ class XmlInterpreter:
             if tag_low in ("info", "info2"):
                 self._validate_info_tag(child)
 
-            if (
-                len(child) == 0
-                and tag_low not in REPEATABLE_TAGS
-                and tag_low not in allowed_multi
-                and is_read_copy(child, tag_low)
-            ):
+            if is_read_once_copy(child, allowed_multi):
                 first = first_singletons.get(tag_low)
                 if first is None:
                     # a conditional copy may be absent, so only an unconditional one is sure to win

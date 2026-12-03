@@ -132,6 +132,14 @@ def is_read_copy(element, tag_low):
         return any(not a.startswith("_kdk_") for a in element.attrib)
     return True
 
+
+def is_read_once_copy(element, multi):
+    """Whether Kodi could read this childless copy of a tag its control reads once."""
+    tag_low = element.tag.lower()
+    return (len(element) == 0 and tag_low not in REPEATABLE_TAGS and tag_low not in multi
+            and is_read_copy(element, tag_low))
+
+
 ALLOWED_VALUES = {
     "align": {"left", "center", "right", "justify"},
     "grouplistalign": {"left", "center", "right", "justify", "top", "bottom"},

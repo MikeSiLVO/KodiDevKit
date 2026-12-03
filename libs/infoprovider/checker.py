@@ -39,8 +39,7 @@ from ..validation.constants import (
     LITERAL_TAGS,
     INCLUDE_DEFINITION_TAGS,
     NOOP_TAGS,
-    REPEATABLE_TAGS,
-    is_read_copy,
+    is_read_once_copy,
     attribute_bool_problem,
     bracket_problem,
     enum_problem,
@@ -553,14 +552,6 @@ def _invalid_tag_issue(control, child):
     }
 
 
-def _is_read_once_copy(control, child):
-    """True when the child is a copy Kodi could read of a tag the control reads only once."""
-    tag_low = child.tag.lower()
-    multi = ALLOWED_MULTI.get((control.tag.lower(), control.attrib.get("type", "").lower()), set())
-    return (len(child) == 0 and tag_low not in REPEATABLE_TAGS and tag_low not in multi
-            and is_read_copy(child, tag_low))
-
-
 class ControlChecker:
     """Checker for one file's typed controls as written: types, child tags, values, attributes."""
 
@@ -606,6 +597,7 @@ class ControlChecker:
     def _check_children(self, control, c_type, allowed):
         """Check each child against what the control's type reads: tag, text, copies, attributes."""
         read_once = set()
+        multi = ALLOWED_MULTI.get((control.tag.lower(), c_type), set())
         for child in control.iterchildren():
             if child.tag in INCLUDE_DEFINITION_TAGS:
                 continue
@@ -615,7 +607,7 @@ class ControlChecker:
             self._validate_text(c_type, child)
             if not self.skip_value_checks and not self._validate_brackets_and_noop(child):
                 continue
-            if not self.skip_value_checks and _is_read_once_copy(control, child):
+            if not self.skip_value_checks and is_read_once_copy(child, multi):
                 if child.tag.lower() in read_once:
                     self._add_issue(child, f"Invalid multiple tags for {control.tag}: <{child.tag}>",
                                     severity=SEVERITY_ERROR, rule="xml.duplicate-tag")
