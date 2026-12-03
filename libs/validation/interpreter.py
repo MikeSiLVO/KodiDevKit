@@ -312,10 +312,26 @@ class XmlInterpreter:
         values = self.template_values.get(control_type, {})
         allowed_multi = ALLOWED_MULTI.get((node.tag.lower(), control_type), set())
         first_singletons = {}
+        label = f"{node.tag} type={control_type}"
+        for child in self._template_children(node, control_type, subnodes):
+            tag_low = child.tag.lower()
+            self._validate_typed_text(child, values.get(child.tag))
+            self._validate_expression_text(child)
+            if is_read_once_copy(child, allowed_multi):
+                first = first_singletons.get(tag_low)
+                if first is not None:
+                    self._report_duplicate(node, first, child)
+                elif child.get("_kdk_inc_cond") != "1":
+                    # a conditional copy may be absent; only an unconditional one is sure to win
+                    first_singletons[tag_low] = child
+            self._validate_child_attrs(child, label, subnodes[child.tag])
 
+        self._report_default_repeats(node, control_type)
+
+    def _template_children(self, node, control_type: str, subnodes):
+        """Yield each own child the template covers, reporting nested controls and unknown tags."""
         for child in node:
             tag = child.tag
-
             # checked at source by _walk_default, else one Defaults.xml error repeats per control
             if (child.get("_kdk_inc_name") or "").startswith("default type="):
                 continue
@@ -324,80 +340,70 @@ class XmlInterpreter:
                     self._add_issue(child, SEVERITY_WARNING, f"<control> inside <control "
                                     f"type={control_type}> is ignored; only groups hold controls", rule="xml.nested-control", subject=control_type)
                 continue
-
             if tag not in subnodes:
-                label = f"{node.tag} type={control_type}"
                 self._add_issue(
                     child, SEVERITY_WARNING,
-                    f"invalid tag for <{label}>: <{tag}>", rule="xml.invalid-tag",
+                    f"invalid tag for <{node.tag} type={control_type}>: <{tag}>", rule="xml.invalid-tag",
                 )
                 continue
+            yield child
 
-            if tag in LITERAL_TAGS and _contains_dynamic(child.text or "", prefixes=_LITERAL_PREFIXES):
-                found = next(p for p in _LITERAL_PREFIXES if p in child.text.casefold())
-                self._add_issue(child, SEVERITY_ERROR, f"<{tag}> takes its text as written: Kodi does "
-                                                       f"not expand {found.upper()}] in it, and this copy "
-                                                       f"still overrides any <default> value", rule="xml.literal-tag")
+    def _validate_typed_text(self, child, value_type):
+        """Validate a tag's text by its template type, and runtime text in a literal tag."""
+        tag = child.tag
+        if tag in LITERAL_TAGS and _contains_dynamic(child.text or "", prefixes=_LITERAL_PREFIXES):
+            found = next(p for p in _LITERAL_PREFIXES if p in child.text.casefold())
+            self._add_issue(child, SEVERITY_ERROR, f"<{tag}> takes its text as written: Kodi does "
+                                                   f"not expand {found.upper()}] in it, and this copy "
+                                                   f"still overrides any <default> value", rule="xml.literal-tag")
+        if not child.text or not value_type:
+            return
+        if value_type in ("int", "position"):
+            self._validate_number(child, tag, False, child.text, value_type)
+        elif value_type == "color":
+            if not _contains_dynamic(child.text):
+                self._validate_color(child, f"<{tag}>", tag, child.text.strip(), PARAM_TEXT)
+        else:
+            self._validate_enum_value(child, child.text, value_type)
 
-            tmpl_val = values.get(tag)
-            if child.text and tmpl_val in ("int", "position"):
-                self._validate_number(child, tag, False, child.text, tmpl_val)
-            elif child.text and tmpl_val == "color":
-                if not _contains_dynamic(child.text):
-                    self._validate_color(child, f"<{tag}>", tag, child.text.strip(), PARAM_TEXT)
-            elif child.text and tmpl_val:
-                self._validate_enum_value(child, child.text, tmpl_val)
+    def _validate_expression_text(self, child):
+        """Validate an action, condition, label or info tag: empty, unbalanced, unknown infos."""
+        tag = child.tag
+        text = (child.text or "").strip()
+        if tag in NOOP_TAGS:
+            if not text and len(child) == 0 and static_value(child.get("condition") or "") is not False:
+                self._add_issue(
+                    child, SEVERITY_ERROR,
+                    f"Use 'noop' for an empty <{tag}>", rule="xml.empty-action",
+                )
+        if tag in BRACKET_TAGS and (text or tag not in NOOP_TAGS):
+            self._validate_brackets(child, text)
+        tag_low = tag.lower()
+        if tag_low in LABEL_READ_TAGS or tag_low in ("label2", "altlabel"):
+            self._validate_label_brackets(child)
+            self._validate_label_infos(child)
+        elif tag_low in CONTROL_ACTION_TAGS:
+            self._validate_label_infos(child, action=True)
+        if tag_low in ("info", "info2"):
+            self._validate_info_tag(child)
 
-            if tag in NOOP_TAGS:
-                text = (child.text or "").strip()
-                if not text and len(child) == 0 and static_value(child.get("condition") or "") is not False:
-                    self._add_issue(
-                        child, SEVERITY_ERROR,
-                        f"Use 'noop' for an empty <{tag}>", rule="xml.empty-action",
-                    )
-
-            if tag in BRACKET_TAGS:
-                text = (child.text or "").strip()
-                if text or tag not in NOOP_TAGS:
-                    self._validate_brackets(child, text)
-
-            tag_low = tag.lower()
-            if tag_low in LABEL_READ_TAGS or tag_low in ("label2", "altlabel"):
-                self._validate_label_brackets(child)
-                self._validate_label_infos(child)
-            elif tag_low in CONTROL_ACTION_TAGS:
-                self._validate_label_infos(child, action=True)
-            if tag_low in ("info", "info2"):
-                self._validate_info_tag(child)
-
-            if is_read_once_copy(child, allowed_multi):
-                first = first_singletons.get(tag_low)
-                if first is None:
-                    # a conditional copy may be absent, so only an unconditional one is sure to win
-                    if child.get("_kdk_inc_cond") != "1":
-                        first_singletons[tag_low] = child
-                else:
-                    self._report_duplicate(node, first, child)
-
-            for attr_name, attr_value in child.attrib.items():
-                if attr_name == "description":
-                    continue
-                if attr_name.startswith("_kdk_"):
-                    continue
-                if attr_name not in subnodes[tag]:
-                    self._add_issue(
-                        child, SEVERITY_WARNING,
-                        f"invalid attribute for <{tag}>: {attr_name}, which <{node.tag} type={control_type}> ignores",
-                        rule="xml.invalid-attr", subject=attr_name,
-                    )
-                    continue
-                if _contains_dynamic(attr_value):
-                    continue
-                value_type = subnodes[tag].get(attr_name)
-                if value_type:
-                    self._validate_typed_attr(child, attr_name, attr_value, value_type)
-
-        self._report_default_repeats(node, control_type)
+    def _validate_child_attrs(self, child, label: str, allowed):
+        """Validate a tag's attributes: any the control ignores, then each typed value."""
+        for attr_name, attr_value in child.attrib.items():
+            if attr_name == "description" or attr_name.startswith("_kdk_"):
+                continue
+            if attr_name not in allowed:
+                self._add_issue(
+                    child, SEVERITY_WARNING,
+                    f"invalid attribute for <{child.tag}>: {attr_name}, which <{label}> ignores",
+                    rule="xml.invalid-attr", subject=attr_name,
+                )
+                continue
+            if _contains_dynamic(attr_value):
+                continue
+            value_type = allowed.get(attr_name)
+            if value_type:
+                self._validate_typed_attr(child, attr_name, attr_value, value_type)
 
     def _report_default_repeats(self, control, control_type: str):
         """Report own tags that set what the control type's <default> supplies in every state."""
