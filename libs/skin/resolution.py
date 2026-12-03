@@ -1,7 +1,7 @@
 """Include, constant, expression and default resolution for skin XML."""
 
 from __future__ import annotations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 import re
 import logging
 
@@ -41,6 +41,36 @@ def _splice_key(parent, include_node, name, params):
 def _clone(element):
     """Clone an lxml element with its subtree."""
     return element.__deepcopy__(None)
+
+
+class _IncludeCall(NamedTuple):
+    """An include call matched to its definition, with the params and ancestry it splices with."""
+
+    name: str
+    include: SkinInclude
+    params: dict
+    path: list
+    conditional: bool
+
+
+def _never_spliced(include_node):
+    """True when the call's condition is empty or always false."""
+    condition = include_node.get("condition")
+    # Kodi empties an unknown $PARAM, and an empty condition never splices the include
+    return condition is not None and (not resolve_param_in_name(condition).strip()
+                                      or static_value(condition) is False)
+
+
+def _repeated_splice(spliced, parent, include_node, call):
+    """True when a conditional all-control splice repeats an earlier one; a new one is recorded."""
+    # every branch splices and nesting multiplies them; a repeat adds nothing to check
+    if spliced is None or not call.conditional or not _whole_controls(call.include.node):
+        return False
+    key = _splice_key(parent, include_node, call.name, call.params)
+    if key in spliced:
+        return True
+    spliced.add(key)
+    return False
 
 
 class SkinResolution:
@@ -132,11 +162,7 @@ class SkinResolution:
             else:
                 cloned = _clone(child)
                 if call_line:
-                    cloned.set("_kdk_call_line", call_line)
-                    cloned.set("_kdk_inc_name", default_name)
-                    cloned.set("_kdk_inc_file", default_file or "")
-                    cloned.set("_kdk_call_file", call_file)
-                    self._stamp_descendants(cloned, call_line, default_name, default_file or "", call_file=call_file)
+                    self._stamp_call(cloned, call_line, default_name, default_file or "", call_file)
             node.append(cloned)
 
     def _ready_defaults(self, folder: str, control_type: str, default_node, default_file):
@@ -228,99 +254,75 @@ class SkinResolution:
 
         include_node = node.find("include")
         while include_node is not None:
-            condition = include_node.get("condition")
-            # Kodi empties an unknown $PARAM, and an empty condition never splices the include
-            if condition is not None and (not resolve_param_in_name(condition).strip()
-                                          or static_value(condition) is False):
+            call = self._include_call(include_node, includes_for_folder)
+            if call is None:
                 include_node = next(include_node.itersiblings("include"), None)
                 continue
-
-            # Kodi keeps the spaces around the name and finds no include for a padded one
-            inc_name = include_node.attrib.get("content") or include_node.text
-
-            # the text form <include>Name</include> takes no params
-            call_params = get_params(include_node, "value") if "content" in include_node.attrib else {}
-
-            # unknown $PARAM names survive our param pass; Kodi's empties them, so empty for lookup
-            inc_name = resolve_param_in_name(inc_name, call_params)
-
-            # cycle check by stamped path; lxml proxy ids are reused
-            path_attr = include_node.get("_kdk_inc_path")
-            path = path_attr.split(self._PATH_SEP) if path_attr else []
-
-            include_def = includes_for_folder.get(inc_name) if inc_name else None
-
-            if include_def is None or inc_name in path:
-                if include_def is None and inc_name:
-                    logger.debug("Skin has invalid include: %s", inc_name)
-                include_node = next(include_node.itersiblings("include"), None)
-                continue
-
-            node_or_obj, default_params, file_path = include_def
-
-            if hasattr(node_or_obj, 'tag'):
-                definition = node_or_obj.find("definition")
-                include_body = definition if definition is not None else node_or_obj
-                include_obj = SkinInclude(node=include_body, file=file_path)
-            else:
-                include_obj = node_or_obj
-
-            merged_params = dict(default_params)
-            merged_params.update(call_params)
-
-            include_element = include_obj.node
-
-            # Kodi splices a conditional include only when its condition holds at load
-            conditional = "condition" in include_node.attrib or include_node.get("_kdk_inc_cond") == "1"
-
-            # every branch splices and nesting multiplies them; a repeat adds nothing to check
-            if spliced is not None and conditional and _whole_controls(include_element):
-                key = _splice_key(node, include_node, inc_name, merged_params)
-                if key in spliced:
-                    node.remove(include_node)
-                    include_node = node.find("include")
-                    continue
-                spliced.add(key)
-
-            inc_file_for_stamp = include_obj.file or ""
-            # nested include: keep the outermost call site in the window file
-            existing_stamp = include_node.get("_kdk_call_line")
-            if existing_stamp:
-                call_line = existing_stamp
-                call_file = include_node.get("_kdk_call_file") or ""
-            else:
-                call_line = str(include_node.sourceline) if include_node.sourceline else ""
-                call_file = getattr(self, "_source_file", "")
-
-            # ancestry stamp is what the cycle check reads
-            child_path_attr = self._PATH_SEP.join(path + [inc_name])
-            for child in include_element:
-                cloned_child = _clone(child)
-                if conditional:
-                    for element in cloned_child.iter():
-                        element.set("_kdk_inc_cond", "1")
-
-                if _stamp and call_line and cloned_child.get("_kdk_call_line") is None:
-                    cloned_child.set("_kdk_call_line", call_line)
-                    cloned_child.set("_kdk_inc_name", inc_name)
-                    cloned_child.set("_kdk_inc_file", inc_file_for_stamp)
-                    cloned_child.set("_kdk_call_file", call_file)
-                    self._stamp_descendants(cloned_child, call_line, inc_name, inc_file_for_stamp, call_file=call_file)
-
-                for nested_inc in cloned_child.iter("include"):
-                    if nested_inc.get("_kdk_inc_path") is None:
-                        nested_inc.set("_kdk_inc_path", child_path_attr)
-
-                insert_index = list(node).index(include_node)
-                node.insert(insert_index, cloned_child)
-
-                self._insert_nested(node, include_node, cloned_child)
-
-                self._resolve_params_for_node(cloned_child, merged_params, include_node)
-
+            if not _repeated_splice(spliced, node, include_node, call):
+                self._splice(node, include_node, call, _stamp)
             node.remove(include_node)
             # rescan from the first include so spliced ones resolve in document order
             include_node = node.find("include")
+
+    def _include_call(self, include_node, includes):
+        """Call's include, params and ancestry; None if it never splices or is unknown or cyclic."""
+        if _never_spliced(include_node):
+            return None
+
+        # Kodi keeps the spaces around the name and finds no include for a padded one
+        inc_name = include_node.attrib.get("content") or include_node.text
+        # the text form <include>Name</include> takes no params
+        call_params = get_params(include_node, "value") if "content" in include_node.attrib else {}
+        # an unknown $PARAM survives our param pass; Kodi's empties it before the lookup
+        inc_name = resolve_param_in_name(inc_name, call_params)
+
+        # cycle check by stamped path; lxml proxy ids are reused
+        path_attr = include_node.get("_kdk_inc_path")
+        path = path_attr.split(self._PATH_SEP) if path_attr else []
+        include_def = includes.get(inc_name) if inc_name else None
+        if include_def is None or inc_name in path:
+            if include_def is None and inc_name:
+                logger.debug("Skin has invalid include: %s", inc_name)
+            return None
+
+        node_or_obj, default_params, file_path = include_def
+        if hasattr(node_or_obj, 'tag'):
+            definition = node_or_obj.find("definition")
+            include_body = definition if definition is not None else node_or_obj
+            include_obj = SkinInclude(node=include_body, file=file_path)
+        else:
+            include_obj = node_or_obj
+        params = dict(default_params)
+        params.update(call_params)
+        # Kodi splices a conditional include only when its condition holds at load
+        conditional = "condition" in include_node.attrib or include_node.get("_kdk_inc_cond") == "1"
+        return _IncludeCall(inc_name, include_obj, params, path, conditional)
+
+    def _call_site(self, include_node):
+        """Line and file of the call; for a nested call, the outermost one in the window file."""
+        if include_node.get("_kdk_call_line"):
+            return include_node.get("_kdk_call_line"), include_node.get("_kdk_call_file") or ""
+        line = str(include_node.sourceline) if include_node.sourceline else ""
+        return line, getattr(self, "_source_file", "")
+
+    def _splice(self, node, include_node, call, stamp):
+        """Splice clones of the include body before the call, marked, stamped and params filled."""
+        call_line, call_file = self._call_site(include_node)
+        # ancestry stamp is what the cycle check reads
+        child_path_attr = self._PATH_SEP.join(call.path + [call.name])
+        for child in call.include.node:
+            cloned_child = _clone(child)
+            if call.conditional:
+                for element in cloned_child.iter():
+                    element.set("_kdk_inc_cond", "1")
+            if stamp and call_line and cloned_child.get("_kdk_call_line") is None:
+                self._stamp_call(cloned_child, call_line, call.name, call.include.file or "", call_file)
+            for nested_inc in cloned_child.iter("include"):
+                if nested_inc.get("_kdk_inc_path") is None:
+                    nested_inc.set("_kdk_inc_path", child_path_attr)
+            node.insert(list(node).index(include_node), cloned_child)
+            self._insert_nested(node, include_node, cloned_child)
+            self._resolve_params_for_node(cloned_child, call.params, include_node)
 
     def _insert_nested(self, parent_node, include_node, inserted_node):
         """Insert the call's children at the <nested/> marker."""
@@ -388,11 +390,13 @@ class SkinResolution:
             self._resolve_params_for_node(child, params, include_node)
 
     @staticmethod
-    def _stamp_descendants(node, call_line: str, inc_name: str, inc_file: str = "", *, call_file: str = ""):
-        """Stamp every unstamped descendant with the call site and include name."""
+    def _stamp_call(node, call_line: str, inc_name: str, inc_file: str, call_file: str):
+        """Stamp the node, and each descendant not yet stamped, with the call site and include."""
+        stamp = (("_kdk_call_line", call_line), ("_kdk_inc_name", inc_name), ("_kdk_inc_file", inc_file),
+                 ("_kdk_call_file", call_file))
+        for name, value in stamp:
+            node.set(name, value)
         for descendant in node.iterdescendants():
             if "_kdk_call_line" not in descendant.attrib:
-                descendant.set("_kdk_call_line", call_line)
-                descendant.set("_kdk_inc_name", inc_name)
-                descendant.set("_kdk_inc_file", inc_file)
-                descendant.set("_kdk_call_file", call_file)
+                for name, value in stamp:
+                    descendant.set(name, value)
