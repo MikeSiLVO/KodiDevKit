@@ -20,6 +20,59 @@ def _in_ranges(ref_id, ranges):
     return any(low <= number and (high is None or number <= high) for low, high in ranges)
 
 
+def _issue(found, ref_id, file, line):
+    """Issue row for a rule and message about the id; the use-name rule is the one warning."""
+    rule, message = found
+    return {"message": message, "file": file, "line": line,
+            "severity": SEVERITY_WARNING if rule == "ids.use-name" else SEVERITY_ERROR,
+            "rule": rule, "subject": ref_id}
+
+
+class _ControlScope:
+    """Scope for the control ids one xml folder's window files refer to."""
+
+    def __init__(self, index, folder, window_controls, modeless, dialogs):
+        self.window_controls = window_controls
+        self.modeless = modeless
+        self.dialogs = dialogs
+        self.builtin_controls = index.get('builtin_controls', {})
+        self.builtin_ranges = index.get('builtin_ranges', {})
+        self.builtin_files = index.get('builtin_filename_map', {})
+        self.defined = set(index.get('ids_defined', {}).get(folder, {}))
+        for ids in window_controls.values():
+            self.defined |= ids
+        for ids in self.builtin_controls.values():
+            self.defined |= set(ids)
+        self.view_ids = {view_id for views in index.get('view_ids', {}).values() for view_id in views}
+        # shared files and non-window roots have no control scope of their own
+        self.unscoped = (set(index.get('include_files', {}).get(folder, []))
+                         | index.get('non_window_files', {}).get(folder, set()))
+
+    def finding(self, ref_id, usage, name):
+        """Rule and message for a control id the window file cannot reach; None when it can."""
+        if self._reaches(ref_id, usage, name):
+            return None
+        if ref_id not in self.defined:
+            return "ids.undefined-control", f"Control ID {ref_id} not defined"
+        # a dialog leaves the stack before its onunload runs
+        unload_below = usage.get('unload') and name in self.dialogs
+        if (usage.get('context') != 'navigation'
+                and (name in self.modeless or usage.get('after_switch') or unload_below)):
+            # Kodi resolves it in the topmost modal dialog or the active window
+            return None
+        return "ids.out-of-scope", f"Control ID {ref_id} not defined in {name}'s scope"
+
+    def _reaches(self, ref_id, usage, name):
+        """True when file is unscoped, or its window, Kodi or an IsVisible/HasFocus view has it."""
+        window = self.builtin_files.get(name.lower())
+        return (name in self.unscoped
+                or ref_id in self.window_controls.get(name, set())
+                or ref_id in self.builtin_controls.get(window, ())
+                or _in_ranges(ref_id, self.builtin_ranges.get(window, ()))
+                or (usage.get('context') in ('Control.IsVisible', 'Control.HasFocus')
+                    and ref_id in self.view_ids))
+
+
 class ValidationIds:
     """Checker for undefined ids, core window ids used by number, and windows Kodi will not load."""
 
@@ -104,88 +157,51 @@ class ValidationIds:
 
     def check(self, progress_callback=None):
         """Check id references, window names and custom windows, one issue row per problem."""
-        if not self._validation_index:
+        index = self._validation_index
+        if not index:
             return []
-        total_ids = sum(len(ids) for ids in self._validation_index.get('ids_defined', {}).values())
-        total_files = sum(len(files) for files in self._validation_index.get('window_includes', {}).values())
+        total_ids = sum(len(ids) for ids in index.get('ids_defined', {}).values())
+        total_files = sum(len(files) for files in index.get('window_includes', {}).values())
 
         if progress_callback:
             progress_callback(f"Checking {total_ids} control/window IDs in {total_files} files...")
 
         listitems = []
-
         for folder in self.addon.xml_folders:
-            window_ids_in_skin = self._validation_index.get('window_ids', {}).get(folder, [])
-            listitems.extend(self._custom_window_issues(
-                folder, self._validation_index.get('custom_windows', {}).get(folder, {})))
-            ids_referenced = self._validation_index.get('ids_referenced', {}).get(folder, {})
-
-            window_expanded_ids = self._validation_index.get('window_expanded_ids', {}).get(folder, {})
-            window_base_ids = self._validation_index.get('window_base_ids', {}).get(folder, {})
-
-            window_to_ids = {}
-            for window_file in window_expanded_ids:
-                expanded_ids = window_expanded_ids.get(window_file, set())
-                window_to_ids[window_file] = set(expanded_ids or window_base_ids.get(window_file, set()))
-
-            modeless_files = self._modeless_files(
-                self._validation_index.get('custom_modeless_files', {}).get(folder, set()), window_to_ids)
-            dialog_names = {name.lower() for name, wid in zip(self.window_filenames, self.window_ids)
-                            if name and wid in self.dialog_ids}
-            dialog_files = modeless_files | {f for f in window_to_ids if f.lower() in dialog_names} | set(
-                self._validation_index.get('custom_dialog_files', {}).get(folder, set()))
-            builtin_controls = self._validation_index.get('builtin_controls', {})
-            builtin_ranges = self._validation_index.get('builtin_ranges', {})
-            builtin_filename_map = self._validation_index.get('builtin_filename_map', {})
-            defined_anywhere = set(self._validation_index.get('ids_defined', {}).get(folder, {}))
-            for ids in window_to_ids.values():
-                defined_anywhere |= ids
-            for ids in builtin_controls.values():
-                defined_anywhere |= set(ids)
-            all_view_ids = set()
-            for folder_views in self._validation_index.get('view_ids', {}).values():
-                all_view_ids.update(folder_views)
-            # shared files and non-window roots have no control scope of their own
-            unscoped = (set(self._validation_index.get('include_files', {}).get(folder, []))
-                        | self._validation_index.get('non_window_files', {}).get(folder, set()))
-
-            for ref_id, usages in ids_referenced.items():
-                for usage in usages:
-                    usage_file = usage.get('file', '')
-                    if usage.get('type', 'control') == 'window':
-                        found = self._window_ref_message(ref_id, window_ids_in_skin, usage_file)
-                    elif usage['type'] == 'window_name':
-                        found = self._window_name_message(ref_id)
-                    elif not ref_id:
-                        continue
-                    else:
-                        usage_name = os.path.relpath(usage_file, os.path.join(self.addon.path, folder))
-                        window_name = builtin_filename_map.get(usage_name.lower())
-                        if (usage_name in unscoped
-                                or ref_id in window_to_ids.get(usage_name, set())
-                                or ref_id in builtin_controls.get(window_name, ())
-                                or _in_ranges(ref_id, builtin_ranges.get(window_name, ()))
-                                or (usage.get('context') in ('Control.IsVisible', 'Control.HasFocus')
-                                    and ref_id in all_view_ids)):
-                            continue
-                        # a dialog leaves the stack before its onunload runs
-                        unload_below = usage.get('unload') and usage_name in dialog_files
-                        if ref_id not in defined_anywhere:
-                            found = "ids.undefined-control", f"Control ID {ref_id} not defined"
-                        elif (usage.get('context') != 'navigation'
-                              and (usage_name in modeless_files or usage.get('after_switch') or unload_below)):
-                            # Kodi resolves it in the topmost modal dialog or the active window
-                            continue
-                        else:
-                            found = "ids.out-of-scope", f"Control ID {ref_id} not defined in {usage_name}'s scope"
-                    if found:
-                        listitems.append({
-                            "message": found[1],
-                            "file": usage_file,
-                            "line": usage.get('line', 0),
-                            "severity": SEVERITY_WARNING if found[0] == "ids.use-name" else SEVERITY_ERROR,
-                            "rule": found[0],
-                            "subject": ref_id,
-                        })
-
+            listitems.extend(self._custom_window_issues(folder, index.get('custom_windows', {}).get(folder, {})))
+            listitems.extend(self._reference_issues(index, folder))
         return deduplicate_issues(listitems)
+
+    def _reference_issues(self, index, folder):
+        """Rows for the folder's bad window, window name and control id references."""
+        skin_windows = index.get('window_ids', {}).get(folder, [])
+        scope = self._control_scope(index, folder)
+        folder_path = os.path.join(self.addon.path, folder)
+        rows = []
+        for ref_id, usages in index.get('ids_referenced', {}).get(folder, {}).items():
+            for usage in usages:
+                usage_file = usage.get('file', '')
+                if usage['type'] == 'window':
+                    found = self._window_ref_message(ref_id, skin_windows, usage_file)
+                elif usage['type'] == 'window_name':
+                    found = self._window_name_message(ref_id)
+                elif not ref_id:
+                    continue
+                else:
+                    found = scope.finding(ref_id, usage, os.path.relpath(usage_file, folder_path))
+                if found:
+                    rows.append(_issue(found, ref_id, usage_file, usage.get('line', 0)))
+        return rows
+
+    def _control_scope(self, index, folder):
+        """Control ids each window of the folder holds, and which open modeless or as dialogs."""
+        expanded = index.get('window_expanded_ids', {}).get(folder, {})
+        base = index.get('window_base_ids', {}).get(folder, {})
+        window_controls = {f: set(expanded.get(f, set()) or base.get(f, set())) for f in expanded}
+        modeless = self._modeless_files(
+            index.get('custom_modeless_files', {}).get(folder, set()), window_controls)
+        dialog_names = {name.lower() for name, wid in zip(self.window_filenames, self.window_ids)
+                        if name and wid in self.dialog_ids}
+        dialogs = modeless | {f for f in window_controls if f.lower() in dialog_names} | set(
+            index.get('custom_dialog_files', {}).get(folder, set()))
+        return _ControlScope(index, folder, window_controls, modeless, dialogs)
