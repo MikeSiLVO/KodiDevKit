@@ -285,13 +285,9 @@ class SkinResolution:
                 logger.debug("Skin has invalid include: %s", inc_name)
             return None
 
-        node_or_obj, default_params, file_path = include_def
-        if hasattr(node_or_obj, 'tag'):
-            definition = node_or_obj.find("definition")
-            include_body = definition if definition is not None else node_or_obj
-            include_obj = SkinInclude(node=include_body, file=file_path)
-        else:
-            include_obj = node_or_obj
+        node, default_params, file_path = include_def
+        definition = node.find("definition")
+        include_obj = SkinInclude(node=definition if definition is not None else node, file=file_path)
         params = dict(default_params)
         params.update(call_params)
         # Kodi splices a conditional include only when its condition holds at load
