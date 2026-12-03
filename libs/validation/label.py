@@ -57,6 +57,24 @@ TECHNICAL_TERMS = {
 }
 
 
+def _fault_issues(faults):
+    """Rows for the strings.po faults Kodi misreads, a string before the header among them."""
+    rows = []
+    for path, line, string_id, problem, effect in faults:
+        if problem == "header":
+            rows.append({"message": "A string comes before any msgid \"\" header, so Kodi loads none "
+                                    "of this strings.po", "file": path, "line": line,
+                         "severity": SEVERITY_ERROR, "rule": "labels.broken-string",
+                         "subject": os.path.basename(os.path.dirname(path))})
+            continue
+        message = f"String {string_id} {_PO_PROBLEMS[problem]}, so Kodi {_PO_EFFECTS[effect]}"
+        if problem == "unclosed":
+            message += "; Weblate cannot load the file either"
+        rows.append({"message": message, "file": path, "line": line, "severity": SEVERITY_ERROR,
+                     "rule": "labels.broken-string", "subject": string_id})
+    return rows
+
+
 class ValidationLabel:
     """Checker for undefined or out-of-range label ids, broken strings and untranslated text."""
 
@@ -89,71 +107,73 @@ class ValidationLabel:
 
     def check(self, progress_callback=None):
         """Check labels, a row per bad id, broken string or file, or text looking untranslated."""
-        if not self._validation_index:
+        index = self._validation_index
+        if not index:
             return []
         if progress_callback:
             progress_callback("Initializing label validation...")
-
-        listitems = []
-        refs = []
-
-        if progress_callback:
             progress_callback("Using cached validation index...")
 
-        cached_labels = self._validation_index.get('labels_untranslated', [])
-
-        for cached_item in cached_labels:
-            label_text = cached_item.get('name', '') or cached_item.get('identifier', '')
-
-            if is_kodi_hex(label_text.strip()):
-                continue
-            elif self._is_brand_name(label_text):
-                continue
-            elif self._is_technical_term(label_text):
-                continue
-            elif self._is_bare_infolabel(label_text):
-                updated_item = cached_item.copy()
-                updated_item['message'] = (
-                    f"Possible missing $INFO[] wrapper: {label_text}. "
-                    f"Use $INFO[{label_text}] or <info>{label_text}</info> if dynamic. "
-                    f"Ignore if intentional descriptive text."
-                )
-                updated_item['severity'] = SEVERITY_WARNING
-                updated_item.update(rule="labels.missing-info", subject=label_text)
-                listitems.append(updated_item)
-            elif self._is_addon_id(label_text):
-                updated_item = cached_item.copy()
-                updated_item['message'] = (
-                    f"Possible addon ID: {label_text}. "
-                    f"Check if intentional descriptive text or needs translation."
-                )
-                updated_item['severity'] = SEVERITY_WARNING
-                updated_item.update(rule="labels.addon-id", subject=label_text)
-                listitems.append(updated_item)
-            else:
-                item = cached_item.copy()
-                item['severity'] = SEVERITY_WARNING
-                item.update(rule="labels.not-translated", subject=label_text)
-                listitems.append(item)
-
-        for folder in self.addon.xml_folders:
-            labels_used = self._validation_index.get('labels_used', {}).get(folder, {})
-            for label_id, usages in labels_used.items():
-                if usages:
-                    first_usage = usages[0]
-                    refs.append({
-                        'name': label_id,
-                        'type': first_usage.get('type', 'label'),
-                        'file': first_usage.get('file', ''),
-                        'line': first_usage.get('line', 0)
-                    })
-
+        listitems = self._untranslated_issues(index)
+        refs = self._label_refs(index)
         if progress_callback:
             progress_callback(f"Checking {len(refs)} label references against translation files...")
 
         po_progress = stage_progress(progress_callback, "Checking strings.po files")
         faults = [(path, line, string_id, problem, effect) for path, line, string_id, problem, effect
                   in strings_po_faults(self.addon.path, po_progress) if effect]
+        listitems += self._reference_issues(refs, faults)
+        listitems += _fault_issues(faults)
+
+        if progress_callback:
+            progress_callback(f"Complete: {len(listitems)} label issues found")
+        return listitems
+
+    def _untranslated_issues(self, index):
+        """Rows for label text that looks untranslated, skipping colors, brands and tech terms."""
+        rows = []
+        for item in index.get('labels_untranslated', []):
+            row = self._untranslated_issue(item)
+            if row:
+                rows.append(row)
+        return rows
+
+    def _untranslated_issue(self, item):
+        """Row for one untranslated text: a bare info, an addon id or plain text; None if fine."""
+        text = item.get('name', '') or item.get('identifier', '')
+        if is_kodi_hex(text.strip()) or self._is_brand_name(text) or self._is_technical_term(text):
+            return None
+        message = None
+        if self._is_bare_infolabel(text):
+            rule = "labels.missing-info"
+            message = (f"Possible missing $INFO[] wrapper: {text}. "
+                       f"Use $INFO[{text}] or <info>{text}</info> if dynamic. "
+                       f"Ignore if intentional descriptive text.")
+        elif self._is_addon_id(text):
+            rule = "labels.addon-id"
+            message = f"Possible addon ID: {text}. Check if intentional descriptive text or needs translation."
+        else:
+            rule = "labels.not-translated"
+        row = item.copy()
+        if message:
+            row['message'] = message
+        row['severity'] = SEVERITY_WARNING
+        row.update(rule=rule, subject=text)
+        return row
+
+    def _label_refs(self, index):
+        """Each label id the skin uses, at its first use, as a row to fill in."""
+        refs = []
+        for folder in self.addon.xml_folders:
+            for label_id, usages in index.get('labels_used', {}).get(folder, {}).items():
+                if usages:
+                    first = usages[0]
+                    refs.append({'name': label_id, 'type': first.get('type', 'label'),
+                                 'file': first.get('file', ''), 'line': first.get('line', 0)})
+        return refs
+
+    def _defined_ids(self, faults):
+        """Ids, as #id, that the skin's strings.po files and Kodi's define and Kodi loads."""
         unloaded = {(os.path.normcase(os.path.abspath(path)), string_id) for path, _, string_id, _, effect
                     in faults if effect in ("empty", "unloaded")}
         skin_po = {id(po) for po in getattr(self.addon, "po_files", None) or []}
@@ -167,12 +187,19 @@ class ValidationLabel:
             (skin_ids if id(po_file) in skin_po else core_ids).update(
                 entry.msgctxt for entry in po_file
                 if (entry.msgid or not english) and (fpath, entry.msgctxt.lstrip("#")) not in unloaded)
+        return skin_ids, core_ids
+
+    def _reference_issues(self, refs, faults):
+        """Rows for label ids no strings.po defines, and skin ids outside the range Kodi reads."""
+        skin_ids, core_ids = self._defined_ids(faults)
+        defined = skin_ids | core_ids
         # from Kodi 22 on a skin's own strings are read only in 31000-31999
         skin_range_only = getattr(self.addon, "api_version", None) not in (None, "omega")
+        rows = []
         for ref in refs:
             key = "#" + ref["name"]
             outside = ref["name"].isdigit() and not 31000 <= int(ref["name"]) <= 31999
-            if key not in skin_ids | core_ids:
+            if key not in defined:
                 ref["message"] = "Label not defined: %s" % ref["name"]
                 ref["rule"] = "labels.undefined"
             elif skin_range_only and outside and key in skin_ids:
@@ -184,23 +211,5 @@ class ValidationLabel:
                 continue
             ref["severity"] = SEVERITY_ERROR
             ref["subject"] = ref["name"]
-            listitems.append(ref)
-
-        for path, line, string_id, problem, effect in faults:
-            if problem == "header":
-                listitems.append({"message": "A string comes before any msgid \"\" header, so Kodi loads none "
-                                             "of this strings.po", "file": path, "line": line,
-                                  "severity": SEVERITY_ERROR, "rule": "labels.broken-string",
-                                  "subject": os.path.basename(os.path.dirname(path))})
-                continue
-            message = f"String {string_id} {_PO_PROBLEMS[problem]}, so Kodi {_PO_EFFECTS[effect]}"
-            if problem == "unclosed":
-                message += "; Weblate cannot load the file either"
-            listitems.append({"message": message, "file": path, "line": line, "severity": SEVERITY_ERROR,
-                              "rule": "labels.broken-string", "subject": string_id})
-
-        error_count = len(listitems)
-        if progress_callback:
-            progress_callback(f"Complete: {error_count} label issues found")
-
-        return listitems
+            rows.append(ref)
+        return rows
