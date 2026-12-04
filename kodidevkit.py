@@ -992,7 +992,6 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def __init__(self):
         super().__init__()
-        self.is_modified = False
         self._modified_files = set()
         self._last_phantom_cleanup = 0
 
@@ -1922,9 +1921,6 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def on_modified_async(self, view):
         """Track which xml files were edited so post-save knows what to reload."""
-        if not hasattr(self, "_modified_files"):
-            self._modified_files = set()
-
         addon = INFOS.addon
         if not addon or not addon.path:
             return
@@ -1963,17 +1959,9 @@ class KodiDevKit(sublime_plugin.EventListener):
                 logger.debug(f"Error invalidating media cache: {e}")
 
         if ext == ".xml":
-            edited = False
-            try:
-                edited = filename_full in self._modified_files
-                if edited:
-                    self._modified_files.discard(filename_full)
-            except Exception:
-                edited = bool(getattr(self, "is_modified", False))
-                self.is_modified = False
-
-            if not edited:
+            if filename_full not in self._modified_files:
                 return
+            self._modified_files.discard(filename_full)
 
             addon.update_xml_files()
 
@@ -2106,10 +2094,6 @@ class KodiDevKit(sublime_plugin.EventListener):
         logger.debug("on_post_save_async COMPLETE: file=%s duration=%.3fs", os.path.basename(filename_full), save_duration)
 
         return None
-
-    def on_pre_save_async(self, view):
-        """Record whether this save follows a real edit, for post-save to skip a no-op."""
-        self.is_modified = bool(view.is_dirty())
 
     def check_status(self):
         """Check the active view: sync the project, reparse an add-on XML file, assign syntax."""
