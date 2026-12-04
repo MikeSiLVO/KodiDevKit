@@ -66,6 +66,14 @@ def _has_miscased_keyword(text: str) -> bool:
     return any(m.group(0) != m.group(0).upper() for m in _CASED_KEYWORD.finditer(text))
 
 
+def _misplaced(char: str, condition: str) -> str:
+    """Reason for an operator where Kodi takes none, naming a miscased keyword before a '['."""
+    reason = f"misplaced '{char}'"
+    if char == "[" and _has_miscased_keyword(condition):
+        reason += " ($LOCALIZE / $NUMBER must be uppercase)"
+    return reason
+
+
 def check_syntax(condition: str) -> str | None:
     """Why Kodi cannot parse the condition, or None; names are unchecked."""
     text, unclosed = _drop_presubstituted(condition)
@@ -77,20 +85,13 @@ def check_syntax(condition: str) -> str | None:
 
     after_binary = True
     brackets = 0
-    i = 0
-    n = len(text)
-    while i < n:
-        char = text[i]
-        i += 1
+    for char in text:
         if char not in _OPERATORS:
-            after_binary = False
+            # whitespace only ever follows an operand or an operator, and changes neither
+            after_binary = after_binary and char.isspace()
             continue
-
         if (not after_binary and char in "![") or (after_binary and char in "]+|"):
-            reason = f"misplaced '{char}'"
-            if char == "[" and _has_miscased_keyword(condition):
-                reason += " ($LOCALIZE / $NUMBER must be uppercase)"
-            return reason
+            return _misplaced(char, condition)
         if char == "[":
             brackets += 1
         elif char == "]":
@@ -99,8 +100,6 @@ def check_syntax(condition: str) -> str | None:
             brackets -= 1
         if char in "+|":
             after_binary = True
-        while i < n and text[i].isspace():
-            i += 1
 
     if brackets:
         return "unmatched '['"
@@ -166,38 +165,50 @@ def _tokens(condition: str) -> list[str] | None:
 
 def _value(tokens: list[str], values: dict[str, bool]) -> bool | None:
     """True or False for the parsed condition with the operands given, None where it cannot tell."""
-    pos = 0
+    return _Reader(tokens, values).any_of()
 
-    def any_of():
-        nonlocal pos
-        values = [all_of()]
-        while pos < len(tokens) and tokens[pos] == "|":
-            pos += 1
-            values.append(all_of())
+
+class _Reader:
+    """Three-valued reader of a parsed condition's tokens, left to right; + binds before |."""
+
+    def __init__(self, tokens: list[str], values: dict[str, bool]):
+        self.tokens = tokens
+        self.values = values
+        self.pos = 0
+
+    def any_of(self) -> bool | None:
+        """Value of the | terms from here: True if one is, False if all are, else None."""
+        values = [self.all_of()]
+        while self._take("|"):
+            values.append(self.all_of())
         return True if True in values else False if all(v is False for v in values) else None
 
-    def all_of():
-        nonlocal pos
-        values = [single()]
-        while pos < len(tokens) and tokens[pos] == "+":
-            pos += 1
-            values.append(single())
+    def all_of(self) -> bool | None:
+        """Value of the + terms from here: False if one is, True if all are, else None."""
+        values = [self.single()]
+        while self._take("+"):
+            values.append(self.single())
         return False if False in values else True if all(values) else None
 
-    def single():
-        nonlocal pos
-        token = tokens[pos]
-        pos += 1
+    def single(self) -> bool | None:
+        """Value of one operand, negation or bracketed group; None for an operand with no value."""
+        token = self.tokens[self.pos]
+        self.pos += 1
         if token == "!":
-            value = single()
+            value = self.single()
             return None if value is None else not value
         if token == "[":
-            value = any_of()
-            pos += 1
+            value = self.any_of()
+            self.pos += 1
             return value
-        return _LITERALS.get(token.lower(), values.get(token))
+        return _LITERALS.get(token.lower(), self.values.get(token))
 
-    return any_of()
+    def _take(self, operator: str) -> bool:
+        """Take the next token when it matches, reporting whether it did."""
+        if self.pos < len(self.tokens) and self.tokens[self.pos] == operator:
+            self.pos += 1
+            return True
+        return False
 
 
 _LITERALS = {"false": False, "no": False, "true": True, "yes": True}
