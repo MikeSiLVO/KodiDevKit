@@ -81,11 +81,24 @@ def build(src, remote, release):
     """Build both window tables for one release and write them to its data folder."""
     kodi = Kodi(src, resolve(src, remote, release["github_ref"]))
     consts = kodi.window_ids()
-    translator = kodi.show("xbmc/input/WindowTranslator.cpp")
-    names = re.findall(r'\{"([a-z0-9]+)",\s*(WINDOW_[A-Z0-9_]+)\}', translator[:translator.index("FallbackWindowMapping")])
-
+    names = _translator_names(kodi)
     target = DATA_DIR / release["name"]
-    old_rows = json.loads((target / "windows.json").read_text(encoding="utf-8"))
+    file_by_id = _window_files(kodi, consts, target / "windows.json")
+    rows = _window_rows(kodi, names, consts, file_by_id)
+    (target / "windows.json").write_text("[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n",
+                                         encoding="utf-8")
+
+    successor = {const: file_by_id.get(wid, "") for const, wid in consts.items()}
+    older = (Kodi(src, f"{remote}/{branch}") for branch in _history(kodi.ref, release["github_ref"]))
+    obsolete = _obsolete_files(kodi.xml_literals(), older, successor)
+    (target / "obsolete_windows.json").write_text(json.dumps(dict(sorted(obsolete.items())), indent=2) + "\n",
+                                                  encoding="utf-8")
+    print(f"{release['name']} ({kodi.ref}): {len(rows)} windows, {len(obsolete)} obsolete files")
+
+
+def _window_files(kodi, consts, recorded):
+    """Each window id's xml file from its constructor, else the one the release recorded before."""
+    old_rows = json.loads(recorded.read_text(encoding="utf-8"))
     file_by_id = {}
     for const, fname in kodi.window_files().items():
         if const in consts:
@@ -93,49 +106,64 @@ def build(src, remote, release):
     # a constructor the pattern cannot read keeps the file recorded before
     for _, wid, fname, *_ in old_rows:
         file_by_id.setdefault(wid, fname)
+    return file_by_id
 
-    dialog_ids = {v for k, v in consts.items() if k.startswith("WINDOW_DIALOG_") and not SKIP.search(k)}
-    modeless_sources = {f for f in kodi.files_with("MODELESS")
-                        if not f.endswith(("GUIDialog.cpp", "ApplicationSkinHandling.cpp"))}
-    modeless_sources |= kodi.files_with("CGUIDialog::Open(false")
-    modeless_ids = set()
-    for path in modeless_sources:
+
+def _translator_names(kodi):
+    """Each (name, constant) pair the window translator maps, in its order, fallbacks left out."""
+    translator = kodi.show("xbmc/input/WindowTranslator.cpp")
+    return re.findall(r'\{"([a-z0-9]+)",\s*(WINDOW_[A-Z0-9_]+)\}', translator[:translator.index("FallbackWindowMapping")])
+
+
+def _window_rows(kodi, names, consts, file_by_id):
+    """Rows of name, id, file and kind: named windows in translator order, then the rest by id."""
+    kinds = _window_kinds(kodi, consts)
+    rows = [[name, consts[const], file_by_id.get(consts[const], ""), kinds[consts[const]]] for name, const in names]
+    named = {row[1] for row in rows}
+    rows += [[None, wid, file_by_id.get(wid, ""), kinds[wid]]
+             for const, wid in sorted(consts.items(), key=lambda kv: kv[1])
+             if not SKIP.search(const) and wid not in named]
+    return rows
+
+
+def _window_kinds(kodi, consts):
+    """Each window id's kind: modeless, modal for any other dialog, else window."""
+    modeless = _modeless_ids(kodi, consts)
+    dialogs = {v for k, v in consts.items() if k.startswith("WINDOW_DIALOG_") and not SKIP.search(k)}
+    return {wid: "modeless" if wid in modeless else "modal" if wid in dialogs else "window"
+            for wid in consts.values()}
+
+
+def _modeless_ids(kodi, consts):
+    """Ids of the windows whose source opens them modeless."""
+    sources = {f for f in kodi.files_with("MODELESS") if not f.endswith(("GUIDialog.cpp", "ApplicationSkinHandling.cpp"))}
+    sources |= kodi.files_with("CGUIDialog::Open(false")
+    ids = set()
+    for path in sources:
         const = re.search(r"WINDOW_[A-Z_]+", kodi.show(path))
         if const and const.group(0) in consts:
-            modeless_ids.add(consts[const.group(0)])
+            ids.add(consts[const.group(0)])
+    return ids
 
-    def kind(wid):
-        if wid in modeless_ids:
-            return "modeless"
-        return "modal" if wid in dialog_ids else "window"
 
-    rows, named = [], set()
-    for name, const in names:
-        wid = consts[const]
-        named.add(wid)
-        rows.append([name, wid, file_by_id.get(wid, ""), kind(wid)])
-    for const, wid in sorted(consts.items(), key=lambda kv: kv[1]):
-        if not SKIP.search(const) and wid not in named:
-            rows.append([None, wid, file_by_id.get(wid, ""), kind(wid)])
-    (target / "windows.json").write_text("[\n" + ",\n".join("  " + json.dumps(r) for r in rows) + "\n]\n",
-                                         encoding="utf-8")
+def _history(ref, github_ref):
+    """Branches older than the release, searched for window files it does not load."""
+    if github_ref.startswith("release:"):
+        return HISTORY[:HISTORY.index(github_ref.rsplit("-", 1)[-1])]
+    own = ref.split("/")[-1]
+    return HISTORY[:HISTORY.index(own)] if own in HISTORY else HISTORY
 
-    own = kodi.ref.split("/")[-1]
-    history = HISTORY[:HISTORY.index(own)] if own in HISTORY else HISTORY
-    if release["github_ref"].startswith("release:"):
-        history = HISTORY[:HISTORY.index(release["github_ref"].rsplit("-", 1)[-1])]
-    current = kodi.xml_literals()
+
+def _obsolete_files(current, older, successor):
+    """Files older refs load that this one never names, each with the file that took over or ""."""
     obsolete = {}
-    for branch in history:
-        old = Kodi(src, f"{remote}/{branch}")
+    for old in older:
         for const, fname in old.window_files().items():
             if fname in current or fname in obsolete:
                 continue
             # only a surviving constant says which window took over; a bare id may be reused
-            obsolete[fname] = file_by_id.get(consts[const], "") if const in consts else ""
-    (target / "obsolete_windows.json").write_text(json.dumps(dict(sorted(obsolete.items())), indent=2) + "\n",
-                                                  encoding="utf-8")
-    print(f"{release['name']} ({kodi.ref}): {len(rows)} windows, {len(obsolete)} obsolete files")
+            obsolete[fname] = successor.get(const, "")
+    return obsolete
 
 
 def main() -> int:
