@@ -35,6 +35,24 @@ def _same_definition(a, b):
     return b is not None and (a.text or "").strip() == (b.text or "").strip() and dict(a.attrib) == dict(b.attrib)
 
 
+def _is_colors_or_fonts_file(path):
+    """True for Font.xml, or an xml file in a colors folder."""
+    name = os.path.basename(path).lower()
+    in_colors = os.path.basename(os.path.dirname(path)).lower() == "colors"
+    return name == "font.xml" or (in_colors and name.endswith(".xml"))
+
+
+def _definition_entry(name, node, file_path):
+    """Lookup result for a definition element: its name, element, file, line and tag."""
+    return {
+        "name": name,
+        "content": node,
+        "file": file_path,
+        "line": node.sourceline if hasattr(node, 'sourceline') else 0,
+        "type": node.tag
+    }
+
+
 def _param_uses(include_node):
     """Yield (param, use) per $PARAM in the spliced body; forwards flag a bare $PARAM value."""
     definition = include_node.find("definition")
@@ -546,31 +564,33 @@ class Skin(Addon):
         self._include_usages_built = False
         includes = colors_and_fonts = False
         for path in paths:
-            folder = self.xml_folder_of(path)
-            if folder in self.include_files:
-                if os.path.normpath(path) in self.include_files[folder]:
-                    includes = True
-                else:
-                    # an untracked file may be an include that just became parseable
-                    root = get_root_from_file(path)
-                    if root is not None and root.tag == "includes":
-                        logger.info("Recovered include file detected: %s", path)
-                        includes = True
-                    elif root is not None and folder in self.window_calls:
-                        calls = self._called_files(root, folder)
-                        if calls != self.window_calls[folder].get(os.path.normpath(path), []):
-                            self.window_calls[folder][os.path.normpath(path)] = calls
-                            includes = True
-            name = os.path.basename(path).lower()
-            in_colors = os.path.basename(os.path.dirname(path)).lower() == "colors"
-            if name == "font.xml" or (in_colors and name.endswith(".xml")):
-                colors_and_fonts = True
+            includes |= self._changes_includes(path)
+            colors_and_fonts |= _is_colors_or_fonts_file(path)
 
         if includes:
             self.update_include_list()
         # Font.xml can splice fonts from include files
         if colors_and_fonts or includes:
             self._load_colors_and_fonts()
+
+    def _changes_includes(self, path):
+        """True when an edit to the file changes the include maps; records a window's new calls."""
+        folder = self.xml_folder_of(path)
+        if folder not in self.include_files:
+            return False
+        if os.path.normpath(path) in self.include_files[folder]:
+            return True
+        # an untracked file may be an include that just became parseable
+        root = get_root_from_file(path)
+        if root is not None and root.tag == "includes":
+            logger.info("Recovered include file detected: %s", path)
+            return True
+        if root is not None and folder in self.window_calls:
+            calls = self._called_files(root, folder)
+            if calls != self.window_calls[folder].get(os.path.normpath(path), []):
+                self.window_calls[folder][os.path.normpath(path)] = calls
+                return True
+        return False
 
     def get_themes(self):
         """Get the theme names, one per folder under `themes`."""
@@ -581,7 +601,7 @@ class Skin(Addon):
         return list(self.constant_map.get(folder, {}).keys())
 
     def return_node(self, keyword=None, folder=None, kinds=None):
-        """Look up a name in every definition kind, fonts first, or in those a caller picks."""
+        """Return a name's definition from every kind, fonts first, or those a caller picks."""
         if not keyword or not folder:
             return None
 
@@ -591,33 +611,21 @@ class Skin(Addon):
             return kinds is None or kind in kinds
 
         if wanted("font") and folder in self.fonts:
-            for node in self.fonts[folder]:
-                if node["name"] == lookup_name:
-                    return node
+            font = next((node for node in self.fonts[folder] if node["name"] == lookup_name), None)
+            if font is not None:
+                return font
 
         includes_for_folder = self.include_map.get(folder, {})
         if wanted("include") and lookup_name in includes_for_folder:
             node, _params, file_path = includes_for_folder[lookup_name]
-            return {
-                "name": lookup_name,
-                "content": node,
-                "file": file_path,
-                "line": node.sourceline if hasattr(node, 'sourceline') else 0,
-                "type": node.tag
-            }
+            return _definition_entry(lookup_name, node, file_path)
 
         for kind, table in (("variable", self.variable_map), ("map", self.map_map),
                             ("default", self.default_map)):
             entries = table.get(folder, {})
             if wanted(kind) and lookup_name in entries:
                 node, file_path = entries[lookup_name]
-                return {
-                    "name": lookup_name,
-                    "content": node,
-                    "file": file_path,
-                    "line": node.sourceline if hasattr(node, 'sourceline') else 0,
-                    "type": node.tag
-                }
+                return _definition_entry(lookup_name, node, file_path)
 
         for kind, table, sources in (("constant", self.constant_map, self.constant_source_map),
                                      ("expression", self.expression_map, self.expression_source_map)):
