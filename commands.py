@@ -741,6 +741,72 @@ class KodidevkitOpenValidationReportCommand(sublime_plugin.WindowCommand):
 logger = logging.getLogger("KodiDevKit.commands")
 
 
+def _probe_core_language(log, settings):
+    """Log the language settings and Kodi's language folders; return its strings.po files."""
+    kodi_path = (settings.get("kodi_path") or "").strip()
+    lang_pref = (settings.get("language") or "").strip()
+    lang_folders = settings.get("language_folders") or ["resource.language.en_gb", "English"]
+
+    log.info("[probe] kodi_path=%r", kodi_path)
+    log.info("[probe] language=%r language_folders=%r", lang_pref, lang_folders)
+
+    core_addons = os.path.join(kodi_path, "addons") if kodi_path else ""
+    log.info("[probe] core_addons=%r exists=%s", core_addons, os.path.isdir(core_addons))
+
+    found_lang_dirs = []
+    if os.path.isdir(core_addons):
+        found_lang_dirs = [d for d in os.listdir(core_addons) if d.lower().startswith("resource.language.")]
+    log.info("[probe] core language dirs found: %d", len(found_lang_dirs))
+    if found_lang_dirs:
+        log.info("[probe] sample core lang dirs: %s", ", ".join(found_lang_dirs[:5]))
+
+    core_candidates = []
+    for lf in list(dict.fromkeys(lang_folders + ["resource.language.en_gb"])):
+        core_candidates.extend(glob.glob(os.path.join(core_addons, lf, "resources", "**", "strings.po"),
+                                         recursive=True))
+    log.info("[probe] core strings.po candidates: %d", len(core_candidates))
+    if core_candidates:
+        log.info("[probe] sample core .po: %s", core_candidates[0])
+    return core_candidates
+
+
+def _active_addon_root():
+    """Folder holding addon.xml at or up to seven levels above the active file, else None."""
+    try:
+        win = sublime.active_window()
+        view = win.active_view() if win else None
+        fname = view.file_name() if view else None
+        start = os.path.dirname(fname) if fname else None
+    except Exception:
+        start = None
+    for _ in range(8):
+        if not start:
+            return None
+        if os.path.isfile(os.path.join(start, "addon.xml")):
+            return start
+        parent = os.path.dirname(start)
+        if parent == start:
+            return None
+        start = parent
+    return None
+
+
+def _probe_addon_language(log, addon_root, settings):
+    """Log the add-on's language folder, the .po files under it and how many the add-on loads."""
+    from .libs.addon.addon import Addon
+
+    a = Addon(path=addon_root, settings=settings)
+    log.info("[probe] primary_lang_folder=%r", getattr(a, "primary_lang_folder", None))
+
+    skin_candidates = []
+    if getattr(a, "primary_lang_folder", None):
+        skin_candidates = glob.glob(os.path.join(a.primary_lang_folder, "**", "*.po"), recursive=True)
+    log.info("[probe] skin .po candidates: %d", len(skin_candidates))
+    if skin_candidates:
+        log.info("[probe] sample skin .po: %s", skin_candidates[0])
+    log.info("[probe] po_files loaded by Addon: %d", len(getattr(a, "po_files", [])))
+
+
 class KodidevkitLanguageProbeCommand(sublime_plugin.ApplicationCommand):
     """Command logging where language files are expected and which ones are found."""
     def run(self) -> None:
@@ -750,74 +816,11 @@ class KodidevkitLanguageProbeCommand(sublime_plugin.ApplicationCommand):
 
         try:
             s = sublime.load_settings('kodidevkit.sublime-settings')
-            kodi_path = (s.get("kodi_path") or "").strip()
-            lang_pref = (s.get("language") or "").strip()
-            lang_folders = s.get("language_folders") or ["resource.language.en_gb", "English"]
-
-            log.info("[probe] kodi_path=%r", kodi_path)
-            log.info("[probe] language=%r language_folders=%r", lang_pref, lang_folders)
-
-            core_addons = os.path.join(kodi_path, "addons") if kodi_path else ""
-            log.info("[probe] core_addons=%r exists=%s", core_addons, os.path.isdir(core_addons))
-
-            found_lang_dirs = []
-            if os.path.isdir(core_addons):
-                for d in os.listdir(core_addons):
-                    if d.lower().startswith("resource.language."):
-                        found_lang_dirs.append(d)
-            log.info("[probe] core language dirs found: %d", len(found_lang_dirs))
-            if found_lang_dirs:
-                log.info("[probe] sample core lang dirs: %s", ", ".join(found_lang_dirs[:5]))
-
-            def po_candidates(base, lang_dir):
-                return glob.glob(
-                    os.path.join(base, lang_dir, "resources", "**", "strings.po"),
-                    recursive=True,
-                )
-
-            core_candidates = []
-            for lf in list(dict.fromkeys(lang_folders + ["resource.language.en_gb"])):
-                core_candidates.extend(po_candidates(core_addons, lf))
-            log.info("[probe] core strings.po candidates: %d", len(core_candidates))
-            if core_candidates:
-                log.info("[probe] sample core .po: %s", core_candidates[0])
-
-            from .libs.addon.addon import Addon
-            try:
-                win = sublime.active_window()
-                view = win.active_view() if win else None
-                fname = view.file_name() if view else None
-                active_dir = os.path.dirname(fname) if fname else None
-            except Exception:
-                active_dir = None
-
-            addon_root = None
-            start = active_dir
-            for _ in range(8):
-                if start and os.path.isfile(os.path.join(start, "addon.xml")):
-                    addon_root = start
-                    break
-                if not start:
-                    break
-                parent = os.path.dirname(start)
-                if parent == start:
-                    break
-                start = parent
-
+            core_candidates = _probe_core_language(log, s)
+            addon_root = _active_addon_root()
             log.info("[probe] addon_root=%r", addon_root)
-
-            a = None
             if addon_root:
-                a = Addon(path=addon_root, settings=s)
-                log.info("[probe] primary_lang_folder=%r", getattr(a, "primary_lang_folder", None))
-
-                skin_candidates = []
-                if getattr(a, "primary_lang_folder", None):
-                    skin_candidates = glob.glob(os.path.join(a.primary_lang_folder, "**", "*.po"), recursive=True)
-                log.info("[probe] skin .po candidates: %d", len(skin_candidates))
-                if skin_candidates:
-                    log.info("[probe] sample skin .po: %s", skin_candidates[0])
-                log.info("[probe] po_files loaded by Addon: %d", len(getattr(a, "po_files", [])))
+                _probe_addon_language(log, addon_root, s)
 
             if core_candidates:
                 po = get_po_file(core_candidates[0])
