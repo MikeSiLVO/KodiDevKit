@@ -21,92 +21,79 @@ def issue_visible(issue, hidden_severities, hide_include_warnings, hide_muted=Fa
 def generate_text_report(report_data, *, hidden_severities: Container[str] = frozenset(),
                          hide_include_warnings=False, hide_muted=False):
     """Generate the text report, honoring the same filters as the HTML report."""
-    lines = []
-    lines.append("=" * 80)
-    lines.append("KODI SKIN VALIDATION REPORT")
-    lines.append("=" * 80)
-    lines.append("")
-    lines.append(f"Skin: {report_data.get('skin_name', 'Unknown')}")
-    lines.append(f"Path: {report_data.get('skin_path', 'Unknown')}")
-    lines.append(f"Generated: {report_data.get('timestamp', 'Unknown')}")
-    lines.append("")
-    lines.append("=" * 80)
-    lines.append("SUMMARY")
-    lines.append("=" * 80)
-    lines.append("")
+    shown, hidden = _shown_issues(report_data.get("all_issues", {}), hidden_severities,
+                                  hide_include_warnings, hide_muted)
+    lines = _heading("KODI SKIN VALIDATION REPORT", "=")
+    lines += [f"Skin: {report_data.get('skin_name', 'Unknown')}",
+              f"Path: {report_data.get('skin_path', 'Unknown')}",
+              f"Generated: {report_data.get('timestamp', 'Unknown')}", ""]
+    lines += _heading("SUMMARY", "=")
+    lines += _summary(shown, hidden, _describe_filters(hidden_severities, hide_include_warnings, hide_muted))
+    lines += _heading("ISSUES BY CATEGORY", "-")
+    for category, issues in shown.items():
+        lines += _category_lines(category, issues)
+    lines += ["", "=" * 80, "END OF REPORT", "=" * 80]
+    return "\n".join(lines)
 
-    all_issues_raw = report_data.get('all_issues', {})
 
-    all_issues = {}
-    total_filtered_out = 0
+def _heading(title, rule):
+    """Lines for a section title between two full-width rules, then a blank."""
+    return [rule * 80, title, rule * 80, ""]
 
-    for category, issues in all_issues_raw.items():
-        kept = []
-        for issue in issues:
-            if not issue_visible(issue, hidden_severities, hide_include_warnings, hide_muted):
-                total_filtered_out += 1
-                continue
-            kept.append(issue)
-        if kept:
-            all_issues[category] = kept
 
-    total_issues = sum(len(issues) for issues in all_issues.values())
-    total_muted = sum(1 for issues in all_issues.values() for issue in issues if issue.get("muted"))
-    lines.append(f"Total Issues: {total_issues - total_muted}")
-    if total_muted:
-        lines.append(f"Muted: {total_muted}")
-    lines.append(f"Categories: {len([c for c, issues in all_issues.items() if issues])}")
-
-    filter_notes = _describe_filters(hidden_severities, hide_include_warnings, hide_muted)
-    if filter_notes:
-        lines.append("")
-        lines.append(f"Filters: {filter_notes} ({total_filtered_out} issue{'s' if total_filtered_out != 1 else ''} hidden)")
-
-    lines.append("")
-
-    lines.append("-" * 80)
-    lines.append("ISSUES BY CATEGORY")
-    lines.append("-" * 80)
-    lines.append("")
-
+def _shown_issues(all_issues, hidden_severities, hide_include_warnings, hide_muted):
+    """Issues the filters keep, by category with empty ones dropped, and how many they hid."""
+    shown = {}
+    hidden = 0
     for category, issues in all_issues.items():
-        if not issues:
-            continue
+        kept = [issue for issue in issues
+                if issue_visible(issue, hidden_severities, hide_include_warnings, hide_muted)]
+        hidden += len(issues) - len(kept)
+        if kept:
+            shown[category] = kept
+    return shown, hidden
 
-        lines.append("")
-        lines.append(f"{'#' * 60}")
-        lines.append(f"# {category.upper()} ({len(issues)} issues)")
-        lines.append(f"{'#' * 60}")
-        lines.append("")
 
-        by_file = {}
-        for issue in issues:
-            file_path = issue.get('file', 'Unknown')
-            by_file.setdefault(file_path, []).append(issue)
-
-        for file_path in sorted(by_file.keys()):
-            file_issues = by_file[file_path]
-            lines.append(f"  File: {file_path}{_muted_count(file_issues)}")
-            lines.append(f"  {'-' * 76}")
-
-            by_mute = {}
-            for issue in file_issues:
-                mute = issue.get("muted")
-                if mute:
-                    by_mute.setdefault((mute["line"], mute.get("reason") or ""), []).append(issue)
-                else:
-                    lines.extend(_row_lines(issue, "    "))
-            for key in sorted(by_mute):
-                lines.append(f"    {muted_note(by_mute[key][0])}")
-                for issue in by_mute[key]:
-                    lines.extend(_row_lines(issue, "      "))
-
+def _summary(shown, hidden, filter_notes):
+    """Summary lines: issue, muted and category counts, then any filters and what they hid."""
+    total = sum(len(issues) for issues in shown.values())
+    muted = sum(1 for issues in shown.values() for issue in issues if issue.get("muted"))
+    lines = [f"Total Issues: {total - muted}"]
+    if muted:
+        lines.append(f"Muted: {muted}")
+    lines.append(f"Categories: {len(shown)}")
+    if filter_notes:
+        lines += ["", f"Filters: {filter_notes} ({hidden} issue{'s' if hidden != 1 else ''} hidden)"]
     lines.append("")
-    lines.append("=" * 80)
-    lines.append("END OF REPORT")
-    lines.append("=" * 80)
+    return lines
 
-    return '\n'.join(lines)
+
+def _category_lines(category, issues):
+    """Lines for one category: its heading, then its issues by file in path order."""
+    lines = ["", "#" * 60, f"# {category.upper()} ({len(issues)} issues)", "#" * 60, ""]
+    by_file = {}
+    for issue in issues:
+        by_file.setdefault(issue.get("file", "Unknown"), []).append(issue)
+    for file_path in sorted(by_file):
+        lines += _file_lines(file_path, by_file[file_path])
+    return lines
+
+
+def _file_lines(file_path, issues):
+    """Lines for one file's issues, muted ones grouped under the directive that mutes them."""
+    lines = [f"  File: {file_path}{_muted_count(issues)}", f"  {'-' * 76}"]
+    by_mute = {}
+    for issue in issues:
+        mute = issue.get("muted")
+        if mute:
+            by_mute.setdefault((mute["line"], mute.get("reason") or ""), []).append(issue)
+        else:
+            lines += _row_lines(issue, "    ")
+    for key in sorted(by_mute):
+        lines.append(f"    {muted_note(by_mute[key][0])}")
+        for issue in by_mute[key]:
+            lines += _row_lines(issue, "      ")
+    return lines
 
 
 def _row_lines(issue, indent):
