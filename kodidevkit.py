@@ -673,6 +673,70 @@ def _condition_help_text(condition):
     return exact.get(item.lower()) or by_stem.get(_info_stem(item))
 
 
+_TAG_TYPE_HINTS = {
+    "visible": "condition", "enable": "condition",
+    "include": "include", "font": "font",
+    "colordiffuse": "color", "textcolor": "color",
+    "focusedcolor": "color", "disabledcolor": "color",
+    "shadowcolor": "color", "selectedcolor": "color",
+    "invalidcolor": "color", "hitrectcolor": "color",
+    "texture": "path", "texturefocus": "path",
+    "texturenofocus": "path", "bordertexture": "path",
+    "imagepath": "path",
+    "onclick": "builtin", "onfocus": "builtin",
+    "onunfocus": "builtin", "onback": "builtin",
+    "onup": "builtin", "ondown": "builtin",
+    "onleft": "builtin", "onright": "builtin",
+    "onnext": "builtin", "onprev": "builtin",
+    "oninfo": "builtin", "altclick": "builtin",
+    "ontextchange": "builtin",
+    "onload": "builtin", "onunload": "builtin",
+}
+
+
+def _control_type(element):
+    """Lowercased type of the nearest typed <control> at or above the element, else None."""
+    while element is not None:
+        if element.tag == "control" and "type" in element.attrib:
+            return element.attrib["type"].lower()
+        element = element.getparent()
+    return None
+
+
+def _template_attr_type(control_type, tag, attr_name):
+    """Value type the control's template gives the tag's attribute, or None."""
+    tag_attribs = INFOS.template_attribs.get(control_type, {}).get(tag, {})
+    return tag_attribs.get(attr_name) if isinstance(tag_attribs, dict) else None
+
+
+def _tag_value_type(control_type, tag):
+    """Value type of the tag's text: the control template's, else a hint by tag name; else None."""
+    value_type = INFOS.template_values.get(control_type, {}).get(tag) if control_type and tag else None
+    return value_type or _TAG_TYPE_HINTS.get((tag or "").lower())
+
+
+def _attr_hint(attr_name, line_text):
+    """Value type of any condition attribute, or of an animation's effect or type; else None."""
+    if attr_name == "condition":
+        return "condition"
+    if attr_name in ("effect", "type"):
+        tag_on_line = re.search(r'<(\w+)', line_text)
+        if tag_on_line and tag_on_line.group(1) == "animation":
+            return "effect"
+    return None
+
+
+def _named_completions(nodes, annotation):
+    """Completion per distinct non-empty name in the nodes, first one kept, annotated per node."""
+    items, seen = [], set()
+    for node in nodes:
+        name = node.get("name")
+        if name and name not in seen:
+            seen.add(name)
+            items.append([f"{name}\t{annotation(node)}", name])
+    return items
+
+
 def _value_completions(text_before):
     """Values Kodi's help lists for the condition whose parentheses the caret sits in."""
     call = re.search(r"([\w.]+)\(\w*$", text_before)
@@ -1262,132 +1326,48 @@ class KodiDevKit(sublime_plugin.EventListener):
         row, col = view.rowcol(point)
         line_text = view.substr(view.line(point))
         text_before = line_text[:col]
-        row_1 = row + 1
-
-        node = self._element_at_row(row_1)
-
-        ctrl_type = None
-        if node is not None:
-            p = node
-            while p is not None:
-                if p.tag == "control" and "type" in p.attrib:
-                    ctrl_type = p.attrib["type"].lower()
-                    break
-                p = p.getparent()
+        node = self._element_at_row(row + 1)
+        ctrl_type = _control_type(node)
 
         attr_match = re.search(r'(\w+)="([^"]*?)$', text_before)
         if attr_match:
             attr_name = attr_match.group(1)
+            attr_type = None
             if ctrl_type and node is not None:
-                attribs = INFOS.template_attribs.get(ctrl_type, {})
-                buf_tag = self._tag_from_buffer(line_text, view, point)
-                tag_key = buf_tag or node.tag
-                tag_attribs = attribs.get(tag_key, {})
-                if isinstance(tag_attribs, dict):
-                    attr_type = tag_attribs.get(attr_name)
-                    if attr_type:
-                        return "attr_value", attr_type
-            if attr_name == "condition":
-                return "attr_value", "condition"
-            if attr_name in ("effect", "type"):
-                tag_on_line = re.search(r'<(\w+)', line_text)
-                if tag_on_line and tag_on_line.group(1) == "animation":
-                    return "attr_value", "effect"
-            return "attr_value", None
+                tag_key = self._tag_from_buffer(line_text, view, point) or node.tag
+                attr_type = _template_attr_type(ctrl_type, tag_key, attr_name)
+            return "attr_value", attr_type or _attr_hint(attr_name, line_text)
 
         if re.search(r'<\w*$', text_before) and ">" not in text_before.split("<")[-1]:
             return "tag_name", ctrl_type
 
         buf_tag = self._tag_from_buffer(line_text, view, point)
-
-        if ctrl_type:
-            values = INFOS.template_values.get(ctrl_type, {})
-            tag_key = buf_tag or (node.tag if node is not None else None)
-            if tag_key:
-                value_type = values.get(tag_key)
-                if value_type:
-                    return "tag_value", value_type
-
-        tag = (buf_tag or (node.tag if node is not None else "")).lower()
-        TAG_TYPE_HINTS = {
-            "visible": "condition", "enable": "condition",
-            "include": "include", "font": "font",
-            "colordiffuse": "color", "textcolor": "color",
-            "focusedcolor": "color", "disabledcolor": "color",
-            "shadowcolor": "color", "selectedcolor": "color",
-            "invalidcolor": "color", "hitrectcolor": "color",
-            "texture": "path", "texturefocus": "path",
-            "texturenofocus": "path", "bordertexture": "path",
-            "imagepath": "path",
-            "onclick": "builtin", "onfocus": "builtin",
-            "onunfocus": "builtin", "onback": "builtin",
-            "onup": "builtin", "ondown": "builtin",
-            "onleft": "builtin", "onright": "builtin",
-            "onnext": "builtin", "onprev": "builtin",
-            "oninfo": "builtin", "altclick": "builtin",
-            "ontextchange": "builtin",
-            "onload": "builtin", "onunload": "builtin",
-        }
-        hint = TAG_TYPE_HINTS.get(tag)
-        if hint:
-            return "tag_value", hint
-
-        return None, None
+        value_type = _tag_value_type(ctrl_type, buf_tag or (node.tag if node is not None else None))
+        return ("tag_value", value_type) if value_type else (None, None)
 
     def _completions_for_type(self, value_type, addon, folder):
         """Build completions for a value type from Kodi's lists and the skin's own files."""
         from .libs.validation.constants import ALLOWED_VALUES
 
-        items = []
-
         if value_type in ALLOWED_VALUES:
-            for val in sorted(ALLOWED_VALUES[value_type]):
-                items.append([f"{val}\t{value_type}", val])
-            return items
-
+            return [[f"{val}\t{value_type}", val] for val in sorted(ALLOWED_VALUES[value_type])]
         if value_type == "effect":
-            for val in ["fade", "slide", "rotate", "rotatex", "rotatey", "zoom"]:
-                items.append([f"{val}\teffect", val])
-            return items
-
+            return [[f"{val}\teffect", val] for val in ["fade", "slide", "rotate", "rotatex", "rotatey", "zoom"]]
         if value_type == "controltype":
-            for ct in sorted(INFOS.template_attribs.keys()):
-                items.append([f"{ct}\tcontrol", ct])
-            return items
-
+            return [[f"{ct}\tcontrol", ct] for ct in sorted(INFOS.template_attribs.keys())]
         if value_type == "color":
-            seen = set()
-            for node in INFOS.get_colors():
-                name = node.get("name")
-                if name and name not in seen:
-                    seen.add(name)
-                    items.append([f"{name}\t{node.get('content', 'color')}", name])
-            return items
-
+            return _named_completions(INFOS.get_colors(), lambda node: node.get("content", "color"))
         if value_type == "font":
-            if folder in addon.fonts:
-                seen = set()
-                for node in addon.fonts[folder]:
-                    nm = node.get("name")
-                    if nm and nm not in seen:
-                        seen.add(nm)
-                        items.append([f"{nm}\tfont", nm])
-            return items
-
+            return _named_completions(addon.fonts[folder], lambda _: "font") if folder in addon.fonts else []
         if value_type == "include":
             inc_map = getattr(addon, "include_map", {}).get(folder, {})
-            for nm in sorted(inc_map.keys()):
-                items.append([f"{nm}\tinclude", nm])
-            return items
-
+            return [[f"{nm}\tinclude", nm] for nm in sorted(inc_map.keys())]
         if value_type in ("path", "texture"):
             return self._get_media_completions(addon.media_path)
-
         if value_type in ("condition", "builtin"):
             entries = getattr(INFOS, value_type + "s", [])
             return _kodi_derived(entries, value_type, lambda e: _completion_items(e, value_type))
-
-        return items
+        return []
 
     def on_query_completions(self, view, prefix, locations):
         """Completions for the caret's place in one of the loaded addon's XML files."""
