@@ -610,6 +610,23 @@ def _without_params(include):
     return stripped
 
 
+def _parsed_xml(text):
+    """Root of the text when it opens with a tag and parses as XML, else None."""
+    if not text.startswith("<"):
+        return None
+    try:
+        return ET.fromstring(text, PARSER)
+    except ET.XMLSyntaxError:
+        return None
+
+
+def _strip_stamps(root):
+    """Strip the resolver's `_kdk_` attributes from every node of the tree."""
+    for el in root.iter():
+        for attr in [a for a in el.attrib if a.startswith("_kdk_")]:
+            del el.attrib[attr]
+
+
 def _verdict_row(state, detail):
     """Verdict pill with its detail on the same line."""
     style, label = _VERDICT_TEXT.get(state, ("kdk-offline", "UNKNOWN"))
@@ -1689,13 +1706,7 @@ class KodiDevKit(sublime_plugin.EventListener):
             text = content_elem.strip() if isinstance(content_elem, str) else ""
             if not text:
                 return None
-            if text.startswith("<"):
-                try:
-                    root = ET.fromstring(text, PARSER)
-                except ET.XMLSyntaxError:
-                    root = None
-            else:
-                root = None
+            root = _parsed_xml(text)
             if root is None:
                 return mdpopups.syntax_highlight(
                     view=view,
@@ -1708,9 +1719,7 @@ class KodiDevKit(sublime_plugin.EventListener):
         resolved = INFOS.resolve_xml(root, folder=folder)
         if resolved is not None:
             root = resolved
-            for el in root.iter():
-                for attr in [a for a in el.attrib if a.startswith("_kdk_")]:
-                    del el.attrib[attr]
+            _strip_stamps(root)
 
         node_content = ET.tostring(root, encoding="unicode", pretty_print=True)
         if not node_content:
