@@ -13,6 +13,8 @@ from collections import Counter
 from copy import deepcopy
 from bisect import bisect_right
 from urllib.parse import quote, unquote
+from typing import Any, NamedTuple
+from enum import Enum
 
 import logging
 from lxml import etree as ET
@@ -182,6 +184,277 @@ def _operand_clause(line_text, cursor_offset):
     if not at or at in _OPERAND_STOP:
         return None
     return extract_expression_at_offset(line_text, cursor_offset) or None
+
+
+class _Step(Enum):
+    """A hover step's answer passing the caret on to the next step; None stops with no tooltip."""
+
+    NEXT = 0
+
+
+_NEXT = _Step.NEXT
+
+_BLOCK_HEADS = {"INFO", "ESCINFO", "VAR", "ESCVAR", "MAP", "ESCMAP", "EXP", "LOCALIZE", "ADDON"}
+
+_CODE_IN_COMMENT = re.compile(
+    r'\$INFO\[|\$VAR\[|\$ESCINFO\[|\$EXP\[|\$MAP\[|'
+    r'Window\.|Control\.|Skin\.|String\.|Player\.|Container\.|ListItem\.|'
+    r'\b(?:Is|Has)[A-Za-z_]+'
+)
+
+
+class _Hover(NamedTuple):
+    """What the hover steps read about the caret: its line, word, selection, block and element."""
+
+    view: Any
+    region: Any
+    scope_name: str
+    line_text: str
+    cursor_offset: int
+    row: int
+    word: str
+    word_start: int
+    selected: str
+    scope_content: str
+    dollar_pos: int
+    token: str
+    info_type: str
+    info_id: str
+    addon_id: str
+    element: Any
+
+
+def _block_parts(token):
+    """Keyword, name looked up and any addon id of a $NAME[...] token; empty strings for others."""
+    head, bracket, rest = token.partition("[")
+    keyword = head[1:] if head.startswith("$") else head
+    if not bracket or keyword not in _BLOCK_HEADS:
+        return "", "", ""
+    content = rest.rsplit("]", 1)[0]
+    if keyword != "ADDON":
+        return keyword, content.split(",", 1)[0].strip(), ""
+    parts = content.split(None, 1)
+    if len(parts) == 2:
+        return keyword, parts[1].strip(), parts[0].strip()
+    return keyword, content.strip(), ""
+
+
+def _live_tip(info):
+    """Kodi's live value of the infolabel; None in the request cooldown, _NEXT when it has none."""
+    if getattr(kodi, '_cooldown_until', 0) > time.time():
+        return None
+    result = kodi.request(method="XBMC.GetInfoLabels", params={"labels": [info]})
+    if result:
+        _, value = result["result"].popitem()
+        if value:
+            return str(value)
+    return _NEXT
+
+
+def _window_name_tip(hover):
+    """File of the window the all-caps name under the caret names."""
+    if "constant.other.allcaps" not in hover.scope_name:
+        return _NEXT
+    window_name = hover.scope_content.lower()[1:-1]
+    window_names = INFOS.WINDOW_NAMES
+    if window_name not in window_names:
+        return _NEXT
+    window_filenames = INFOS.WINDOW_FILENAMES
+    window_index = window_names.index(window_name)
+    return window_filenames[window_index] if window_index < len(window_filenames) else _NEXT
+
+
+def _info_tip(hover):
+    """Live value of the $INFO block the caret is in; nothing on a [COLOR name inside it."""
+    if hover.info_type not in {"INFO", "ESCINFO"}:
+        return _NEXT
+    start = hover.word_start
+    # a word after [COLOR names a color, not an info
+    if hover.word and start >= 7 and hover.line_text[start - 7:start].upper() == "[COLOR ":
+        return None
+    return _live_tip(hover.info_id)
+
+
+def _localize_tip(hover):
+    """Translations of the $LOCALIZE id the caret is in; the hover ends here even with none."""
+    if hover.info_type != "LOCALIZE":
+        return _NEXT
+    return INFOS.return_label(hover.info_id)
+
+
+def _addon_tip(hover):
+    """Text of the $ADDON[id label] string the caret is in."""
+    if hover.info_type != "ADDON" or not hover.addon_id or not hover.info_id:
+        return _NEXT
+    return INFOS.return_addon_label(hover.addon_id, hover.info_id) or _NEXT
+
+
+def _condition_name_tip(hover):
+    """Verdict on the whole condition attribute, with the caret on its name."""
+    element = hover.element
+    if (element is None or "condition" not in element.attrib
+            or "entity.other.attribute-name" not in hover.scope_name
+            or hover.scope_content.strip() != "condition"):
+        return _NEXT
+    return evaluate_condition(hover.view, element.attrib["condition"], element) or _NEXT
+
+
+def _condition_item_tip(hover):
+    """Verdict on the one item under the caret inside a condition attribute."""
+    element = hover.element
+    if ("string.quoted.double.xml" not in hover.scope_name or element is None
+            or "condition" not in element.attrib or not _in_attribute(hover, "condition")):
+        return _NEXT
+    # the whole attribute shows on the `condition` name
+    cond = _operand_clause(hover.line_text, hover.cursor_offset)
+    verdict = evaluate_condition(hover.view, cond, element) if cond else None
+    return verdict or _NEXT
+
+
+def _in_attribute(hover, name):
+    """True when the caret lies in the first attribute of that name from its line's start on."""
+    found = hover.view.find(name + r'\s*=\s*"[^"]*"', hover.view.line(hover.region).begin())
+    return bool(found and found.contains(hover.region))
+
+
+def _element_reference(element, selected):
+    """Name an <include> or <font> refers to when the selection is it: its text, else content."""
+    if element.text and selected == element.text.strip():
+        return element.text.strip()
+    if element.tag == "include":
+        name = (element.attrib.get("content") or "").strip()
+        if name and selected == name:
+            return name
+    return None
+
+
+def _line_reference(line_text):
+    """Kind and name of the include or font the line refers to, the name None when there is none."""
+    attr_match = re.search(r'<include[^>]*\bcontent\s*=\s*"([^"]+)"', line_text)
+    if attr_match:
+        return "include", attr_match.group(1).strip()
+    ref_match = (re.search(r'<(include|font)[^>]*>([^<]+)</\1>', line_text)
+                 or re.match(r'\s*<(include|font)[^>]*>(\S+)', line_text))
+    if ref_match:
+        return ref_match.group(1), ref_match.group(2).strip()
+    return "include", None
+
+
+def _param_tip(hover):
+    """A param's live $INFO value or condition verdict; nothing for $PARAM, bools or [COLOR."""
+    element = hover.element
+    if element is None or element.tag != "param":
+        return _NEXT
+    text = extract_expression_at_offset(hover.line_text, hover.cursor_offset) or hover.selected.strip()
+    # a forwarded $PARAM has nothing to look up
+    if "$PARAM[" in text:
+        return None
+    info = text.split("$INFO[", 1)[1].split("]", 1)[0].split(",", 1)[0].strip() if "$INFO[" in text else ""
+    if info:
+        tip = _live_tip(info)
+        if tip is not _NEXT:
+            return tip
+    if text.strip().lower() in {"true", "false", "yes", "no"} or "[COLOR" in text.upper():
+        return None
+    if (any(op in text for op in ['|', '+', '!', '[', ']'])
+            and "entity.name.tag" not in hover.scope_name
+            and hover.info_type not in {"INFO", "ESCINFO", "VAR", "ESCVAR", "MAP", "ESCMAP", "EXP"}):
+        verdict = evaluate_condition(hover.view, text)
+        if verdict:
+            return verdict
+    return _param_condition_tip(hover, text)
+
+
+def _is_condition_role(role):
+    """True when the role places the param in a condition tag or a condition attribute."""
+    return isinstance(role, tuple) and (
+        (role[0] == "tag" and role[1] in VISIBLE_TAGS) or (role[0] == "attr" and role[1] == "condition"))
+
+
+def _param_condition_tip(hover, text):
+    """Verdict on a bare param value, only where the include uses the param as a condition."""
+    element = hover.element
+    parent = element.getparent()
+    if (parent is None or parent.tag != "include" or not parent.get("content")
+            or not re.search(r"[A-Za-z]", text)):
+        return _NEXT
+    addon = INFOS.addon
+    file_name = hover.view.file_name()
+    resolver = getattr(addon, "resolve_param_role", None) if addon else None
+    if not (addon and resolver and file_name):
+        return _NEXT
+    role = resolver(addon.xml_folder_of(file_name), parent.get("content"), element.get("name") or "")
+    if not _is_condition_role(role):
+        return _NEXT
+    # whole body on the param name, a single item inside the body
+    if re.search(r'\bname="[^"]*$', hover.line_text[:hover.cursor_offset]):
+        cond = (element.text or "").strip()
+    else:
+        cond = _operand_clause(hover.line_text, hover.cursor_offset)
+    verdict = evaluate_condition(hover.view, cond) if cond else None
+    return verdict or _NEXT
+
+
+def _visible_owner(element, row):
+    """The element or its nearest ancestor that is a condition tag; None when neither is."""
+    owner = element
+    while owner is not None and owner.tag not in VISIBLE_TAGS:
+        parent = owner.getparent()
+        if parent is None or getattr(parent, "sourceline", 0) > (row + 1):
+            return None
+        owner = parent
+    return owner
+
+
+def _visible_tip(hover):
+    """Verdict on a condition tag: the whole on its name, one item on an operand, else nothing."""
+    owner = _visible_owner(hover.element, hover.row)
+    if owner is None:
+        return _NEXT
+    line_text, cursor_offset = hover.line_text, hover.cursor_offset
+    if _on_tag_name(line_text, cursor_offset):
+        cond = "".join(owner.itertext()).strip()
+    elif line_text[:cursor_offset].rfind("<") > line_text[:cursor_offset].rfind(">"):
+        return None
+    else:
+        cond = _operand_clause(line_text, cursor_offset)
+        if not cond:
+            return None
+    cond = re.sub(r"\s*\+\s*", " + ", cond.strip())
+    return evaluate_condition(hover.view, cond, owner) or _NEXT
+
+
+def _label_tip(hover):
+    """Translations of the id in a label tag; nothing for a $PARAM."""
+    element = hover.element
+    if element is None or element.tag not in LABEL_TAGS:
+        return _NEXT
+    if "$PARAM[" in hover.selected:
+        return None
+    return INFOS.return_label(hover.selected) or _NEXT
+
+
+def _selected_image_tip(hover):
+    """Info on the image file the selection names."""
+    if not hover.selected.endswith((".png", ".gif", ".jpg")):
+        return _NEXT
+    return INFOS.get_image_info(hover.selected) or _NEXT
+
+
+def _group_ancestors_tip(hover):
+    """Ancestor positions, on the opening tag name of a group or container control."""
+    element = hover.element
+    if (element is None or element.tag != "control" or "entity.name.tag" not in hover.scope_name
+            or "</" in hover.selected):
+        return _NEXT
+    if element.get("type", "").lower() not in {"group", "grouplist", "list", "panel", "fixedlist", "wraplist"}:
+        return _NEXT
+    return INFOS.get_ancestor_info(element)
+
+
+def _color_tip(hover):
+    """Swatch for the color the selection names."""
+    return INFOS.get_color_info_html(hover.selected.strip()) or _NEXT
 
 
 def _skin_expressions(view):
@@ -1203,338 +1476,132 @@ class KodiDevKit(sublime_plugin.EventListener):
 
         region = sels[0]
         scope_name = view.scope_name(region.b)
-        line = view.line(region)
-
         if "source.python" in scope_name:
+            line = view.line(region)
             col = region.b - line.begin()
             return INFOS.python_label_tooltip(view.substr(line), col, view.file_name() or "") or None
-
         if "text.xml.kodi" not in scope_name:
             return None
-        if "comment" in scope_name:
-            comment_text = view.substr(view.extract_scope(region.b))
-            if not re.search(
-                r'\$INFO\[|\$VAR\[|\$ESCINFO\[|\$EXP\[|\$MAP\[|'
-                r'Window\.|Control\.|Skin\.|String\.|Player\.|Container\.|ListItem\.|'
-                r'\b(?:Is|Has)[A-Za-z_]+',
-                comment_text
-            ):
-                return None
+        if "comment" in scope_name and not _CODE_IN_COMMENT.search(view.substr(view.extract_scope(region.b))):
+            return None
 
+        hover = self._hover_at(view, region, scope_name)
+        steps = (_window_name_tip, self._variable_tip, self._map_tip, _info_tip, _localize_tip, _addon_tip,
+                 _condition_name_tip, _condition_item_tip, self._quoted_value_tip, self._reference_tip,
+                 _param_tip, _visible_tip, _label_tip, _selected_image_tip, _group_ancestors_tip, _color_tip,
+                 self._bare_name_tip)
+        for step in steps:
+            tip = step(hover)
+            if tip is not _NEXT:
+                return tip
+        return None
+
+    def _hover_at(self, view, region, scope_name):
+        """What the hover steps read about the caret in the view."""
         flags = sublime.CLASS_WORD_START | sublime.CLASS_WORD_END
-        scope_content = view.substr(view.extract_scope(region.b))
-        label_region = view.expand_by_class(region, flags, '$],')
-        row, _ = view.rowcol(region.begin())
-
-        on_attr_name = "entity.other.attribute-name" in scope_name
-
         line = view.line(region)
         line_text = view.substr(line)
         cursor_offset = region.begin() - line.begin()
+        word_region = view.expand_by_class(region, flags, '$],')
+        word = view.substr(word_region)
+        dollar_pos, token = self._caret_token(line_text, cursor_offset, word)
+        info_type, info_id, addon_id = _block_parts(token)
+        row, _ = view.rowcol(region.begin())
+        return _Hover(
+            view=view, region=region, scope_name=scope_name, line_text=line_text, cursor_offset=cursor_offset,
+            row=row, word=word, word_start=word_region.begin() - line.begin(),
+            selected=view.substr(view.expand_by_class(region, flags, '<>"[]')),
+            scope_content=view.substr(view.extract_scope(region.b)), dollar_pos=dollar_pos, token=token,
+            info_type=info_type, info_id=info_id, addon_id=addon_id,
+            element=self._element_at_row(row + 1) if self.tree else None)
 
-        word_at_cursor = view.substr(label_region)
-
-        selected_content = view.substr(
-            view.expand_by_class(region, flags, '<>"[]')
-        )
-
-        info_type = ""
-        info_id = ""
-        addon_id = ""
-        token = word_at_cursor
-
+    def _caret_token(self, line_text, cursor_offset, word):
+        """Last $ up to the caret and the $NAME[...] it opens around the caret, else the word."""
         dollar_pos = line_text.rfind("$", 0, cursor_offset + 1)
-        if dollar_pos != -1:
-            open_bracket = line_text.find("[", dollar_pos)
-            if open_bracket != -1 and open_bracket < cursor_offset:
-                # block may hold nested [...]
-                close_bracket = self.find_end_bracket(line_text, '[', ']', open_bracket + 1)
-                if close_bracket != -1 and close_bracket > cursor_offset:
-                    token = line_text[dollar_pos:close_bracket + 1]
+        if dollar_pos == -1:
+            return dollar_pos, word
+        open_bracket = line_text.find("[", dollar_pos)
+        if open_bracket == -1 or open_bracket >= cursor_offset:
+            return dollar_pos, word
+        # block may hold nested [...]
+        close_bracket = self.find_end_bracket(line_text, '[', ']', open_bracket + 1)
+        if close_bracket <= cursor_offset:
+            return dollar_pos, word
+        return dollar_pos, line_text[dollar_pos:close_bracket + 1]
 
-        if "[" in token:
-            head = token.split("[", 1)[0]
-            if head in {"INFO", "ESCINFO", "VAR", "ESCVAR", "MAP", "ESCMAP", "EXP", "LOCALIZE", "ADDON", "$INFO", "$ESCINFO", "$VAR", "$ESCVAR", "$MAP", "$ESCMAP", "$EXP", "$LOCALIZE", "$ADDON"}:
-                info_type = head.lstrip("$")
-                content = token.split("[", 1)[1].rsplit("]", 1)[0]
-                if info_type == "ADDON":
-                    parts = content.split(None, 1)
-                    if len(parts) == 2:
-                        addon_id = parts[0].strip()
-                        info_id = parts[1].strip()
-                    else:
-                        info_id = content.strip()
-                else:
-                    info_id = content.split(",", 1)[0].strip()
+    def _variable_tip(self, hover):
+        """Definition of the $VAR the caret is in."""
+        if hover.info_type not in {"VAR", "ESCVAR"}:
+            return _NEXT
+        return self.get_formatted_include(hover.selected, hover.view, kinds=("variable",)) or _NEXT
 
-        if "constant.other.allcaps" in scope_name:
-            window_name = scope_content.lower()[1:-1]
-            window_names = INFOS.WINDOW_NAMES
-            if window_name in window_names:
-                window_filenames = INFOS.WINDOW_FILENAMES
-                window_index = window_names.index(window_name)
-                if window_index < len(window_filenames):
-                    return window_filenames[window_index]
+    def _map_tip(self, hover):
+        """Definition of the $MAP on its name, what it maps the live value to on its argument."""
+        if hover.info_type not in {"MAP", "ESCMAP"}:
+            return _NEXT
+        args = hover.token.split("[", 1)[1].rsplit("]", 1)[0].split(",")
+        map_name = args[0].strip()
+        # Kodi splits the block on every comma
+        arg_index = hover.line_text.count(",", hover.dollar_pos + hover.token.find("[") + 1, hover.cursor_offset)
+        if arg_index == 0:
+            return self.get_formatted_include(map_name, hover.view, kinds=("map",)) or _NEXT
+        if arg_index == 1 and len(args) > 1:
+            return self._map_lookup_preview(hover.view, map_name, args[1].strip()) or _NEXT
+        return _NEXT
 
-        if info_type in {"VAR", "ESCVAR"}:
-            content = self.get_formatted_include(selected_content, view, kinds=("variable",))
-            if content:
-                return content
+    def _quoted_value_tip(self, hover):
+        """Tip for a quoted attribute value: the control type's default, a label id or an image."""
+        if "string.quoted.double.xml" not in hover.scope_name:
+            return _NEXT
+        content = hover.scope_content[1:-1]
+        element = hover.element
+        if (element is not None and element.tag == "control"
+                and content == (element.attrib.get("type") or "").strip() and _in_attribute(hover, "type")):
+            default_content = self.get_formatted_default(content, hover.view)
+            if default_content:
+                return default_content
+        if content.isdigit() and element is not None and any(k in element.attrib for k in ("fallback", "label")):
+            label_id = INFOS.return_label(content)
+            if label_id:
+                return label_id
+        if content.endswith((".png", ".jpg", ".gif")):
+            return INFOS.get_image_info(content) or _NEXT
+        return _NEXT
 
-        if info_type in {"MAP", "ESCMAP"}:
-            body_start = dollar_pos + token.find("[") + 1
-            args = token.split("[", 1)[1].rsplit("]", 1)[0].split(",")
-            map_name = args[0].strip()
-            # Kodi splits the block on every comma
-            arg_index = line_text.count(",", body_start, cursor_offset)
-            if arg_index == 0:
-                content = self.get_formatted_include(map_name, view, kinds=("map",))
-                if content:
-                    return content
-            elif arg_index == 1 and len(args) > 1:
-                preview = self._map_lookup_preview(view, map_name, args[1].strip())
-                if preview:
-                    return preview
-
-        if info_type in {"INFO", "ESCINFO"}:
-            # word after [COLOR is a color name, left to the color lookup
-            word_start = label_region.begin() - line.begin()
-            if word_at_cursor and word_start >= 7:
-                before_word = line_text[word_start - 7:word_start].upper()
-                if before_word == "[COLOR ":
-                    return None
-
-            if getattr(kodi, '_cooldown_until', 0) > time.time():
-                return None
-            result = kodi.request(method="XBMC.GetInfoLabels", params={"labels": [info_id]})
-            if result:
-                _, value = result["result"].popitem()
-                if value:
-                    return str(value)
-
-        if info_type == "LOCALIZE":
-            return INFOS.return_label(info_id)
-
-        if info_type == "ADDON" and addon_id and info_id:
-            addon_label = INFOS.return_addon_label(addon_id, info_id)
-            if addon_label:
-                return addon_label
-
-        element = self._element_at_row(row + 1) if self.tree else None
-
-        visible_owner = element
-        while visible_owner is not None and visible_owner.tag not in VISIBLE_TAGS:
-            parent = visible_owner.getparent() if hasattr(visible_owner, "getparent") else None
-            if parent is None or getattr(parent, "sourceline", 0) > (row + 1):
-                break
-            visible_owner = parent
-
-        if element is not None and "condition" in element.attrib:
-            if on_attr_name and scope_content.strip() == "condition":
-                verdict = evaluate_condition(view, element.attrib["condition"], element)
-                if verdict:
-                    return verdict
-
-        if "string.quoted.double.xml" in scope_name:
-            content = scope_content[1:-1]
-
-            if element is not None and "condition" in element.attrib:
-                attr_region = view.find(r'condition\s*=\s*"[^"]*"', view.line(region).begin())
-                if attr_region and attr_region.contains(region):
-                    # the item at the caret; the whole attribute shows on the `condition` name
-                    cond = _operand_clause(line_text, cursor_offset)
-                    if cond:
-                        verdict = evaluate_condition(view, cond, element)
-                        if verdict:
-                            return verdict
-
-            if (element is not None
-                    and element.tag == "control"
-                    and content == (element.attrib.get("type") or "").strip()):
-                attr_region = view.find(r'type\s*=\s*"[^"]*"', view.line(region).begin())
-                if attr_region and attr_region.contains(region):
-                    default_content = self.get_formatted_default(content, view)
-                    if default_content:
-                        return default_content
-
-            if (content.isdigit()
-                    and element is not None
-                    and any(k in element.attrib for k in {"fallback", "label"})):
-                label_id = INFOS.return_label(content)
-                if label_id:
-                    return label_id
-            if content.endswith((".png", ".jpg", ".gif")):
-                image_info = INFOS.get_image_info(content)
-                if image_info:
-                    return image_info
-
+    def _reference_tip(self, hover):
+        """Definition of the include or font the caret names, from the tree or else the buffer."""
+        element = hover.element
+        selected = hover.selected.strip()
         if element is not None and element.tag in ("include", "font"):
-            ref_name = None
-            sel = selected_content.strip()
-            if element.text and sel == element.text.strip():
-                ref_name = element.text.strip()
-            elif element.tag == "include":
-                attr_name = (element.attrib.get("content") or "").strip()
-                if attr_name and sel == attr_name:
-                    ref_name = attr_name
-            if ref_name:
-                include_content = self.get_formatted_include(ref_name, view, kinds=(element.tag,))
-                if include_content:
-                    return include_content
+            kind, name = element.tag, _element_reference(element, selected)
+        else:
+            # read the live buffer, which works before the file is saved
+            kind, name = _line_reference(hover.line_text)
+            if name and selected not in name:
+                name = None
+        if not name:
+            return _NEXT
+        return self.get_formatted_include(name, hover.view, kinds=(kind,)) or _NEXT
 
-        # read the live buffer, which works before the file is saved
-        if element is None or element.tag not in ("include", "font"):
-            ref_name = None
-            ref_kind = "include"
-            attr_match = re.search(
-                r'<include[^>]*\bcontent\s*=\s*"([^"]+)"',
-                line_text,
-            )
-            if attr_match:
-                ref_name = attr_match.group(1).strip()
-            else:
-                ref_match = re.search(r'<(include|font)[^>]*>([^<]+)</\1>', line_text)
-                if not ref_match:
-                    ref_match = re.match(r'\s*<(include|font)[^>]*>(\S+)', line_text)
-                if ref_match:
-                    ref_kind = ref_match.group(1)
-                    ref_name = ref_match.group(2).strip()
-            if ref_name and selected_content.strip() in ref_name:
-                include_content = self.get_formatted_include(ref_name, view, kinds=(ref_kind,))
-                if include_content:
-                    return include_content
-
-        if element is not None and element.tag == "param":
-            text = extract_expression_at_offset(line_text, cursor_offset) or selected_content.strip()
-
-            # a forwarded $PARAM has nothing to look up
-            if "$PARAM[" in text:
-                return None
-
-            if "$INFO[" in text:
-                info_id = (
-                    text.split("$INFO[", 1)[1]
-                    .split("]", 1)[0]
-                    .split(",", 1)[0]
-                    .strip()
-                )
-                if info_id:
-                    if getattr(kodi, '_cooldown_until', 0) > time.time():
-                        return None
-                    result = kodi.request("XBMC.GetInfoLabels", {"labels": [info_id]})
-                    if result:
-                        _, value = result["result"].popitem()
-                        if value:
-                            return str(value)
-
-            text_lower = text.strip().lower()
-            if text_lower in {"true", "false", "yes", "no"}:
-                return None
-            if "[COLOR" in text.upper():
-                return None
-            has_operators = any(op in text for op in ['|', '+', '!', '[', ']'])
-            if (has_operators
-                    and "entity.name.tag" not in view.scope_name(region.b)
-                    and info_type not in {"INFO", "ESCINFO", "VAR", "ESCVAR", "MAP", "ESCMAP", "EXP"}):
-                verdict = evaluate_condition(view, text)
-                if verdict:
-                    return verdict
-
-            # a bare operand is a condition only where the include uses this param as one
-            parent = element.getparent() if hasattr(element, "getparent") else None
-            if (parent is not None and parent.tag == "include"
-                    and parent.get("content")
-                    and re.search(r"[A-Za-z]", text)):
-                addon = INFOS.addon
-                file_name = view.file_name()
-                resolver = getattr(addon, "resolve_param_role", None) if addon else None
-                if addon and resolver and file_name:
-                    folder = addon.xml_folder_of(file_name)
-                    inc_name = parent.get("content")
-                    param_name = element.get("name") or ""
-                    role = resolver(folder, inc_name, param_name)
-                    is_condition_role = (
-                        isinstance(role, tuple)
-                        and (
-                            (role[0] == "tag" and role[1] in VISIBLE_TAGS)
-                            or (role[0] == "attr" and role[1] == "condition")
-                        )
-                    )
-                    if is_condition_role:
-                        # whole body on the param name, a single item inside the body
-                        text_before_cursor = line_text[:cursor_offset]
-                        in_name_attr = bool(re.search(r'\bname="[^"]*$', text_before_cursor))
-                        if in_name_attr:
-                            cond = (element.text or "").strip()
-                        else:
-                            cond = _operand_clause(line_text, cursor_offset)
-                        if cond:
-                            verdict = evaluate_condition(view, cond)
-                            if verdict:
-                                return verdict
-
-        owner = (
-            visible_owner
-            if (visible_owner is not None and visible_owner.tag in VISIBLE_TAGS)
-            else element
+    def _bare_name_tip(self, hover):
+        """Definition of the constant, expression or variable a bare name names."""
+        selected = hover.selected.strip()
+        if not selected or not re.match(r"^[A-Za-z_][\w\-]*$", selected):
+            return _NEXT
+        addon = INFOS.addon
+        file_name = hover.view.file_name()
+        if not addon or not file_name:
+            return _NEXT
+        folder = addon.xml_folder_of(file_name)
+        maps = (
+            getattr(addon, "constant_map", {}),
+            getattr(addon, "expression_map", {}),
+            getattr(addon, "variable_map", {}),
         )
-        if owner is not None and owner.tag in VISIBLE_TAGS:
-            # whole condition on the tag name, a single item on an operand, nothing else
-            if _on_tag_name(line_text, cursor_offset):
-                cond = "".join(owner.itertext() or "").strip()
-            elif line_text[:cursor_offset].rfind("<") > line_text[:cursor_offset].rfind(">"):
-                return None
-            else:
-                cond = _operand_clause(line_text, cursor_offset)
-                if not cond:
-                    return None
-
-            cond = re.sub(r"\s*\+\s*", " + ", cond.strip())
-            verdict = evaluate_condition(view, cond, owner)
-            if verdict:
-                return verdict
-
-        if element is not None and element.tag in LABEL_TAGS:
-            if "$PARAM[" in selected_content:
-                return None
-            label = INFOS.return_label(selected_content)
-            if label:
-                return label
-
-        if selected_content.endswith((".png", ".gif", ".jpg")):
-            image_info = INFOS.get_image_info(selected_content)
-            if image_info:
-                return image_info
-
-        if element is not None and element.tag == "control":
-            scope_name = view.scope_name(region.b)
-            if "entity.name.tag" in scope_name and "</" not in selected_content:
-                control_type = element.get("type", "").lower()
-                if control_type in {"group", "grouplist", "list", "panel", "fixedlist", "wraplist"}:
-                    return INFOS.get_ancestor_info(element)
-
-        color = INFOS.get_color_info_html(selected_content.strip())
-        if color:
-            return color
-
-        # a bare name can be a constant, expression or variable
-        sel = selected_content.strip()
-        if sel and re.match(r"^[A-Za-z_][\w\-]*$", sel):
-            addon = INFOS.addon
-            file_name = view.file_name()
-            if addon and file_name:
-                folder = addon.xml_folder_of(file_name)
-                maps = (
-                    getattr(addon, "constant_map", {}),
-                    getattr(addon, "expression_map", {}),
-                    getattr(addon, "variable_map", {}),
-                )
-                if any(sel in m.get(folder, {}) for m in maps):
-                    content = self.get_formatted_include(sel, view, kinds=("constant", "expression", "variable"))
-                    if content:
-                        return content
-
-        return None
+        if not any(selected in m.get(folder, {}) for m in maps):
+            return _NEXT
+        kinds = ("constant", "expression", "variable")
+        return self.get_formatted_include(selected, hover.view, kinds=kinds) or _NEXT
 
     @staticmethod
     def _map_lookup_preview(view, map_name, infolabel):
