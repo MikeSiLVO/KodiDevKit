@@ -7,7 +7,7 @@ import os
 import re
 import struct
 import zlib
-from typing import List, Tuple
+from typing import Iterator, List, Tuple
 
 _InfoList = List[Tuple[str, str]]
 
@@ -142,8 +142,8 @@ def _read_bmp_header(fh) -> Tuple[int, int, int]:
     return width, height, bpp
 
 
-def _read_jpeg_size(fh) -> Tuple[int, int]:
-    """Parse JPEG frame header to get (width, height)."""
+def _jpeg_markers(fh) -> Iterator[int]:
+    """Yield each JPEG marker after SOI until EOI, fill bytes and restart markers skipped."""
     fh.seek(0)
     if fh.read(2) != b"\xff\xd8":  # SOI
         raise ValueError("Not a JPEG file")
@@ -155,11 +155,9 @@ def _read_jpeg_size(fh) -> Tuple[int, int]:
         if b != b"\xff":
             continue
 
-        # Collapse fill 0xFF bytes.
-        while True:
+        marker = fh.read(1)
+        while marker == b"\xff":
             marker = fh.read(1)
-            if marker != b"\xff":
-                break
         if not marker:
             raise ValueError("Truncated JPEG")
         m = marker[0]
@@ -167,15 +165,23 @@ def _read_jpeg_size(fh) -> Tuple[int, int]:
         # Restart markers have no length.
         if 0xD0 <= m <= 0xD7:
             continue
-        if m == 0xD9:  # EOI without SOF
-            raise ValueError("No frame header found")
+        if m == 0xD9:  # EOI
+            return
+        yield m
 
-        # Read segment length (includes these two bytes).
-        seg_len_bytes = fh.read(2)
-        if len(seg_len_bytes) != 2:
-            raise ValueError("Truncated JPEG segment")
-        seg_len = struct.unpack(">H", seg_len_bytes)[0]
 
+def _jpeg_segment_length(fh) -> int:
+    """Read the two-byte length after a segment marker; the length counts those two bytes."""
+    seg_len_bytes = fh.read(2)
+    if len(seg_len_bytes) != 2:
+        raise ValueError("Truncated JPEG segment")
+    return struct.unpack(">H", seg_len_bytes)[0]
+
+
+def _read_jpeg_size(fh) -> Tuple[int, int]:
+    """Read (width, height) from the JPEG frame header."""
+    for m in _jpeg_markers(fh):
+        seg_len = _jpeg_segment_length(fh)
         if m in (0xC0, 0xC1, 0xC2, 0xC3):  # SOF0..SOF3
             # Precision (1), Height(2), Width(2), Components(1)...
             sof = fh.read(5)
@@ -183,48 +189,21 @@ def _read_jpeg_size(fh) -> Tuple[int, int]:
                 raise ValueError("Truncated SOF segment")
             height, width = struct.unpack(">HH", sof[1:5])
             return width, height
-
-        # Skip remainder of this segment.
         fh.seek(seg_len - 2, os.SEEK_CUR)
+    raise ValueError("No frame header found")
 
 
 def _is_jpeg_progressive(fh) -> bool:
-    """Return True if the open JPEG file object is progressive."""
+    """Whether the open JPEG is progressive, False when unreadable; file position kept."""
     pos = fh.tell()
     try:
-        fh.seek(0)
-        if fh.read(2) != b"\xff\xd8":  # SOI
-            return False
-
-        while True:
-            b = fh.read(1)
-            if not b:
-                return False
-            if b != b"\xff":
-                continue
-
-            while True:
-                marker = fh.read(1)
-                if marker != b"\xff":
-                    break
-            if not marker:
-                return False
-            m = marker[0]
-
-            if m == 0xC2:  # SOF2 progressive
-                return True
-            if m == 0xC0:  # SOF0 baseline
-                return False
-            if 0xD0 <= m <= 0xD7:  # Restart
-                continue
-            if m == 0xD9:  # EOI
-                return False
-
-            seg_len_bytes = fh.read(2)
-            if len(seg_len_bytes) != 2:
-                return False
-            seg_len = struct.unpack(">H", seg_len_bytes)[0]
-            fh.seek(seg_len - 2, os.SEEK_CUR)
+        for m in _jpeg_markers(fh):
+            if m in (0xC0, 0xC2):  # SOF0 baseline, SOF2 progressive
+                return m == 0xC2
+            fh.seek(_jpeg_segment_length(fh) - 2, os.SEEK_CUR)
+        return False
+    except ValueError:
+        return False
     finally:
         fh.seek(pos)
 
@@ -237,6 +216,29 @@ _ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), 
 
 def has_transparent_pixels(fname: str) -> bool | None:
     """True when a PNG read as RGBA has any transparent pixel; False if none has, else None."""
+    chunks = _png_header_and_data(fname)
+    if chunks is None:
+        return None
+    header, data = chunks
+    width, height, depth, color, _, _, interlace = header
+    channels = _RGBA_READ.get((color, depth))
+    if channels is None:
+        return None
+    sample = depth // 8
+    pixel = channels * sample
+    passes = _png_passes(width, height, interlace)
+    size = sum(h * (1 + w * pixel) for w, h in passes)
+    try:
+        raw = zlib.decompressobj().decompress(b"".join(data), size)
+    except zlib.error:
+        return None
+    if len(raw) < size:
+        return None
+    return _rows_transparent(raw, passes, channels, sample)
+
+
+def _png_header_and_data(fname: str):
+    """The PNG's IHDR fields and IDAT bodies up to IEND; None if unreadable or without IHDR."""
     try:
         with open(fname, "rb") as fh:
             if fh.read(8) != b"\x89PNG\r\n\x1a\n":
@@ -253,26 +255,21 @@ def has_transparent_pixels(fname: str) -> bool | None:
                     break
     except (OSError, struct.error):
         return None
-    if header is None:
-        return None
-    width, height, depth, color, _, _, interlace = header
-    channels = _RGBA_READ.get((color, depth))
-    if channels is None:
-        return None
-    sample = depth // 8
-    pixel = channels * sample
+    return None if header is None else (header, data)
+
+
+def _png_passes(width: int, height: int, interlace: int) -> List[Tuple[int, int]]:
+    """Width and height of each non-empty pass: seven Adam7 passes when interlaced, else one."""
     if interlace:
         passes = [((width - x + dx - 1) // dx, (height - y + dy - 1) // dy) for x, y, dx, dy in _ADAM7]
     else:
         passes = [(width, height)]
-    passes = [(w, h) for w, h in passes if w > 0 and h > 0]
-    size = sum(h * (1 + w * pixel) for w, h in passes)
-    try:
-        raw = zlib.decompressobj().decompress(b"".join(data), size)
-    except zlib.error:
-        return None
-    if len(raw) < size:
-        return None
+    return [(w, h) for w, h in passes if w > 0 and h > 0]
+
+
+def _rows_transparent(raw: bytes, passes, channels: int, sample: int) -> bool | None:
+    """True when a row's alpha is not fully opaque; None at an unknown filter, else False."""
+    pixel = channels * sample
     pos = 0
     for w, h in passes:
         stride = 1 + w * pixel
