@@ -555,14 +555,8 @@ class XmlInterpreter:
     def _validate_window_conditions(self, root):
         """Validate each condition tag and attribute Kodi reads in a resolved window."""
         for node in root.iter():
-            if not isinstance(node.tag, str):
+            if not isinstance(node.tag, str) or self._never_read(node):
                 continue
-            parent = node.getparent()
-            if parent is not None and parent.tag == "control":
-                taken = self.template_attribs.get((parent.get("type") or "").lower())
-                # a tag the control does not take is never read, so neither is its condition
-                if taken is not None and node.tag not in taken and node.tag not in STRUCTURAL_TAGS:
-                    continue
             if node.tag in CONDITION_TAGS and node.text and node.text.strip():
                 self._validate_condition(node, node.text, resolved=True)
             elif node.tag == "autoscroll" and node.text:
@@ -572,12 +566,25 @@ class XmlInterpreter:
                 self._validate_condition(node, condition, resolved=True)
             if node.tag == "visible" and node.get("allowhiddenfocus"):
                 self._validate_unexpanded_condition(node, node.get("allowhiddenfocus"), "allowhiddenfocus")
-            # a param emptying the condition lets a call opt out; written empty, the call is dead
-            if (node.tag == "include" and condition is not None and not condition.strip()
-                    and "condition" not in node.get("_kdk_param_parts", "").split()):
-                name = (node.get("content") or node.text or "").strip()
-                self._add_issue(node, SEVERITY_ERROR, f"Include call '{name}' has an empty condition, so Kodi "
-                                                      f"never splices it", rule="xml.empty-condition", subject=name)
+            if node.tag == "include" and condition is not None:
+                self._validate_call_condition(node, condition)
+
+    def _never_read(self, node) -> bool:
+        """True when the control's type does not take the tag; Kodi never reads its conditions."""
+        parent = node.getparent()
+        if parent is None or parent.tag != "control":
+            return False
+        taken = self.template_attribs.get((parent.get("type") or "").lower())
+        return taken is not None and node.tag not in taken and node.tag not in STRUCTURAL_TAGS
+
+    def _validate_call_condition(self, node, condition: str):
+        """Report an include call whose condition is written empty, which Kodi never splices."""
+        # a param emptying the condition lets a call opt out; written empty, the call is dead
+        if condition.strip() or "condition" in node.get("_kdk_param_parts", "").split():
+            return
+        name = (node.get("content") or node.text or "").strip()
+        self._add_issue(node, SEVERITY_ERROR, f"Include call '{name}' has an empty condition, so Kodi "
+                                              f"never splices it", rule="xml.empty-condition", subject=name)
 
     def _validate_unexpanded_condition(self, node, condition: str, where: str):
         """Validate a condition Kodi registers without expanding $EXP; any $EXP is a fault."""
