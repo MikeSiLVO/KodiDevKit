@@ -24,9 +24,9 @@ class Addon:
     """A Kodi addon: addon.xml metadata, language files, xml folders."""
 
     RELEASES = [
-        {"name": "omega", "label": "Kodi Omega", "gui_version": "5.17.0", "gui_abi": "5.17.0",
+        {"name": "omega", "label": "Kodi 21 (Omega)", "gui_version": "5.17.0", "gui_abi": "5.17.0",
          "github_ref": "release:21.*-Omega"},
-        {"name": "piers", "label": "Kodi Piers", "gui_version": "5.18.0", "gui_abi": "5.17.0",
+        {"name": "piers", "label": "Kodi 22 (Piers)", "gui_version": "5.18.0", "gui_abi": "5.17.0",
          "github_ref": "branch:Piers"},
         {"name": "q", "label": "Kodi 23 (Q)", "gui_version": "5.19.0", "gui_abi": "5.17.0",
          "github_ref": "branch:master", "development": True},
@@ -83,7 +83,7 @@ class Addon:
 
     @classmethod
     def release_label(cls, name: str) -> str:
-        """Release as messages and menus name it, such as Kodi Piers; an unknown one as given."""
+        """Release as messages and menus name it, such as Kodi 22 (Piers); unknown ones as given."""
         return next((item["label"] for item in cls.RELEASES if item["name"] == name), name)
 
     def _resolve_release(self) -> str:
@@ -93,7 +93,7 @@ class Addon:
             return override
         release = self._release_from_addon_xml() or self.newest_release()
         if override:
-            self.add_notice(f"Unknown kodi_release '{override}', checked against {release} instead; "
+            self.add_notice(f"Unknown kodi_release '{override}', checked against {self.release_label(release)} instead; "
                             f"known: {', '.join(item['name'] for item in self.RELEASES)}")
         return release
 

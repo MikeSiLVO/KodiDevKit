@@ -322,9 +322,10 @@ class TestMapReleaseGate(MapTestCase):
     gui_version = "5.17.0"
 
     def test_omega_skin_reported_once(self):
+        """An Omega skin using maps gets one message naming both releases."""
         self._includes(CODEC_MAP)
         self._window(CODEC_LABEL)
-        self.assertEqual(len(self._messages("Skin maps need Kodi 22")), 1)
+        self.assertEqual(len(self._messages("Skin maps need Kodi 22 (Piers); this skin targets Kodi 21 (Omega)")), 1)
 
 
 class TestMapLookup(MapTestCase):

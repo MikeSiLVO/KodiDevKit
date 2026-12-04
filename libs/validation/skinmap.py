@@ -50,7 +50,9 @@ class ValidationMap:
         self._resolution_cache = {}
 
     def check(self, progress_callback=None):
-        """Check skin maps, one issue row per malformed, undefined or unused map."""
+        """Check maps; row per bad, undefined or unused map, per folder if release lacks them."""
+        from ..addon.addon import Addon
+
         issues = []
         supported = self._release_supports_maps()
 
@@ -66,8 +68,8 @@ class ValidationMap:
                     issues.append(self._issue(
                         "maps.unsupported",
                         anchor["file"], anchor["line"],
-                        f"Skin maps need Kodi 22 (Piers); this skin targets "
-                        f"{getattr(self.addon, 'api_version', '?')}",
+                        f"Skin maps need {Addon.release_label(MAPS_SINCE_RELEASE)}; this skin targets "
+                        f"{Addon.release_label(getattr(self.addon, 'api_version', '?'))}",
                     ))
 
             issues.extend(self._check_definitions(definitions, winners))

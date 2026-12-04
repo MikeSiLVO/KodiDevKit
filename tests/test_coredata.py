@@ -136,7 +136,7 @@ class TestReleaseOverride(unittest.TestCase):
             with open(os.path.join(tmp, "addon.xml"), "w", encoding="utf-8") as f:
                 f.write(ADDON_XML.format(gui="5.17.0"))
             skin = Skin(path=tmp, settings={"kodi_release": "nonsuch"})
-            self.assertEqual(skin.notices, ["Unknown kodi_release 'nonsuch', checked against omega instead; "
+            self.assertEqual(skin.notices, ["Unknown kodi_release 'nonsuch', checked against Kodi 21 (Omega) instead; "
                                             "known: omega, piers, q"])
 
     def test_addon_without_gui_import_gets_newest_release(self):

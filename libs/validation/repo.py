@@ -134,12 +134,13 @@ class ValidationRepo:
         if wanted is None or lowest is None:
             return
         if lowest > self.addon._safe_version_tuple(release["gui_version"]):
-            self._add("addon.xml", node.sourceline, "repo.gui-too-new", f"xbmc.gui {version} is newer than {name}'s "
-                                                    f"{release['gui_version']}, so {name} will not load it")
+            self._add("addon.xml", node.sourceline, "repo.gui-too-new", f"xbmc.gui {version} is newer than the "
+                                                    f"{release['gui_version']} {name} ships, "
+                                                    f"so it will not load the skin")
         elif wanted < self.addon._safe_version_tuple(release["gui_abi"]):
             self._add("addon.xml", node.sourceline, "repo.gui-too-old", f"xbmc.gui {version} is older than the "
                                                     f"{release['gui_abi']} {name} still accepts, "
-                                                    f"so {name} will not load it")
+                                                    f"so it will not load the skin")
 
     def _validate(self, element, schema_name):
         """Validate against a schema, reporting each error at the addon.xml line it names."""
