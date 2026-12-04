@@ -144,37 +144,56 @@ class FileFacts:
         self._collect(tree, in_class=False)
 
     def _collect(self, node, in_class):
-        """Collect one scope's defs and aliases, as names or, inside classes, as attrs."""
+        """Collect a scope's imports, defs and aliases; a class's defs and aliases go to attrs."""
         for child in ast.iter_child_nodes(node):
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                if not (child.name.startswith("__") and child.name.endswith("__")):
-                    calls = _forwarded_calls(child.body, _first_param(child.args, in_class))
-                    if calls:
-                        table = self.attrs if in_class else self.names
-                        table.setdefault(child.name, []).extend(calls)
+                self._record_function(child, in_class)
                 self._collect(child, in_class=False)
             elif isinstance(child, ast.ClassDef):
                 self._collect(child, in_class=True)
             elif isinstance(child, ast.Assign):
-                calls = _assigned_calls(child.value)
-                for target in child.targets if calls else ():
-                    if isinstance(target, ast.Name):
-                        table = self.attrs if in_class else self.names
-                        table.setdefault(target.id, []).extend(calls)
-                    elif isinstance(target, ast.Attribute):
-                        self.attrs.setdefault(target.attr, []).extend(calls)
+                self._record_alias(child, in_class)
             elif isinstance(child, ast.Import):
-                for a in child.names:
-                    top = a.name.split(".")[0]
-                    self.imports[a.asname or top] = (a.name if a.asname else top, 0, None)
+                self._record_import(child)
             elif isinstance(child, ast.ImportFrom):
-                for a in child.names:
-                    if a.name == "*":
-                        self.stars.append((child.module or "", child.level))
-                    else:
-                        self.imports[a.asname or a.name] = (child.module or "", child.level, a.name)
+                self._record_import_from(child)
             else:
                 self._collect(child, in_class)
+
+    def _record_function(self, node, in_class):
+        """Record a non-dunder def that forwards its first param to calls."""
+        if node.name.startswith("__") and node.name.endswith("__"):
+            return
+        calls = _forwarded_calls(node.body, _first_param(node.args, in_class))
+        if calls:
+            table = self.attrs if in_class else self.names
+            table.setdefault(node.name, []).extend(calls)
+
+    def _record_alias(self, node, in_class):
+        """Record each name or attribute an assignment binds to a lambda or bound-method alias."""
+        calls = _assigned_calls(node.value)
+        if not calls:
+            return
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                table = self.attrs if in_class else self.names
+                table.setdefault(target.id, []).extend(calls)
+            elif isinstance(target, ast.Attribute):
+                self.attrs.setdefault(target.attr, []).extend(calls)
+
+    def _record_import(self, node):
+        """Record the module each name of a plain import binds."""
+        for a in node.names:
+            top = a.name.split(".")[0]
+            self.imports[a.asname or top] = (a.name if a.asname else top, 0, None)
+
+    def _record_import_from(self, node):
+        """Record where each name of a from-import comes from, and any star import."""
+        for a in node.names:
+            if a.name == "*":
+                self.stars.append((node.module or "", node.level))
+            else:
+                self.imports[a.asname or a.name] = (node.module or "", node.level, a.name)
 
 
 class Resolver:
