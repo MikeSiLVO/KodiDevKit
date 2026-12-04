@@ -60,23 +60,35 @@ def _param_uses(include_node):
     for node in body.iterdescendants():
         if not isinstance(node.tag, str):
             continue
-        parent = node.getparent()
-        target = parent.get("content", "") if parent.tag == "include" else ""
-        forward = node.get("name") if node.tag == "param" and target and "$" not in target else None
+        forward = _forward_of(node)
         texts = [(None, node.text or "")]
         texts += [(a, v) for a, v in node.attrib.items() if not a.startswith("_kdk_")]
         for attr, value in texts:
             if "$PARAM[" not in value:
                 continue
-            if forward and attr in (None, "value"):
-                use = ("forward", target, forward,
-                       resolve_params_in_text(value)[1] == "SINGLE_UNDEFINED")
-            elif attr is None:
-                use = ("tag", node.tag)
-            else:
-                use = ("attr", attr)
+            use = _param_use(node, attr, value, forward)
             for match in PARAM_PATTERN.finditer(value):
                 yield match.group("name"), use
+
+
+def _forward_of(node):
+    """Include and param name a named <param> hands its value to, when the include is fixed."""
+    if node.tag != "param":
+        return None
+    parent = node.getparent()
+    target = parent.get("content", "") if parent.tag == "include" else ""
+    name = node.get("name")
+    return (target, name) if target and "$" not in target and name else None
+
+
+def _param_use(node, attr, value, forward):
+    """Use of a $PARAM in an element's text or attribute: a forward, a tag or an attribute."""
+    if forward and attr in (None, "value"):
+        target, name = forward
+        return "forward", target, name, resolve_params_in_text(value)[1] == "SINGLE_UNDEFINED"
+    if attr is None:
+        return "tag", node.tag
+    return "attr", attr
 
 
 class Skin(Addon):
