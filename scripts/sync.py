@@ -115,35 +115,31 @@ def find_kdk(explicit: str | None) -> Path:
     sys.exit("Could not locate the kdk checkout; pass --kdk or set KDK_ROOT.")
 
 
+def _mirrored_lib(rel: str) -> bool:
+    """True when kdk mirrors the shared libs file: not a cache, frontend or editor-only file."""
+    return ("__pycache__" not in rel and rel not in FRONTEND
+            and not any(rel == e or rel.startswith(e + "/") for e in EDITOR_ONLY))
+
+
 def pairs(kdk: Path):
     """Yield (label, canonical path, kdk path) for every file that mirrors."""
-    for fname in SHARED_LIB_FILES:
-        src = HERE / "libs" / fname
-        if src.is_file():
-            yield f"libs/{fname}", src, kdk / "src" / "kdk" / "libs" / fname
-    for fname in SHARED_DATA:
-        src = HERE / "data" / fname
-        if src.is_file():
-            yield f"data/{fname}", src, kdk / "src" / "kdk" / "data" / fname
-    for fname in SHARED_SCRIPTS:
-        src = HERE / "scripts" / fname
-        if src.is_file():
-            yield f"scripts/{fname}", src, kdk / "scripts" / fname
+    engine = kdk / "src" / "kdk"
+    for folder, names, root in (("libs", SHARED_LIB_FILES, engine), ("data", SHARED_DATA, engine),
+                                ("scripts", SHARED_SCRIPTS, kdk)):
+        for fname in names:
+            src = HERE / folder / fname
+            if src.is_file():
+                yield f"{folder}/{fname}", src, root / folder / fname
     for sub in SHARED_DATA_DIRS:
         for src in sorted((HERE / "data" / sub).glob("*")):
             if src.is_file():
                 rel = f"data/{sub}/{src.name}"
-                yield rel, src, kdk / "src" / "kdk" / rel
+                yield rel, src, engine / rel
     for name in SHARED_LIB_DIRS:
         for src in sorted((HERE / "libs" / name).rglob("*.py")):
             rel = src.relative_to(HERE).as_posix()
-            if "__pycache__" in rel:
-                continue
-            if rel in FRONTEND:
-                continue
-            if any(rel == e or rel.startswith(e + "/") for e in EDITOR_ONLY):
-                continue
-            yield rel, src, kdk / "src" / "kdk" / rel
+            if _mirrored_lib(rel):
+                yield rel, src, engine / rel
     for src in sorted((HERE / "tests").glob("*.py")):
         if src.name in EDITOR_ONLY_TESTS:
             continue
