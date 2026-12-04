@@ -36,7 +36,7 @@ from .libs.utils.infobool import (  # noqa: E402
 )
 from .libs.utils.expressions import (  # noqa: E402
     extract_expression_at_offset, flatten_expressions, split_top_level_commas)
-from .libs.utils.xml import PARSER, get_root_from_file  # noqa: E402
+from .libs.utils.xml import PARSER, get_root_from_file, parse_error_issue  # noqa: E402
 from .libs.utils.validation import (  # noqa: E402
     CallContexts, is_runtime_placeholder, resolve_param_in_name)
 from .libs.sublime.view import jump_to_label_declaration  # noqa: E402
@@ -904,6 +904,15 @@ def _in_addon(filename):
         return os.path.commonpath([root, os.path.normcase(os.path.abspath(filename))]) == root
     except ValueError:
         return False
+
+
+def _is_addon_settings(filename, path, folder):
+    """True for an add-on's resources/settings.xml, which has its own schema, not a skin's."""
+    return (
+        filename.lower() == "settings.xml"
+        and ("resources" in path.replace("\\", "/").lower().split("/"))
+        and folder.lower() not in ["1080i", "720p", "16x9"]
+    )
 
 
 _disk_states = {}
@@ -1933,7 +1942,6 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def on_post_save_async(self, view):
         """On save: drop an image's media cache, reload po labels, reload and revalidate an xml."""
-        import time
         save_start = time.time()
 
         addon = INFOS.addon
@@ -1948,152 +1956,169 @@ class KodiDevKit(sublime_plugin.EventListener):
         ext = os.path.splitext(filename_full)[1].lower()
 
         if ext in {'.png', '.jpg', '.jpeg', '.gif', '.webp'} and addon.media_path:
-            try:
-                if filename_full.startswith(addon.media_path):
-                    cache_key = addon.media_path
-                    if cache_key in KodiDevKit._media_cache:
-                        logger.debug(f"Media file saved, invalidating cache for {cache_key}")
-                        del KodiDevKit._media_cache[cache_key]
-                        del KodiDevKit._media_cache_timestamp[cache_key]
-            except Exception as e:
-                logger.debug(f"Error invalidating media cache: {e}")
+            self._drop_media_cache(addon, filename_full)
 
         if ext == ".xml":
-            if filename_full not in self._modified_files:
-                return
-            self._modified_files.discard(filename_full)
-
-            addon.update_xml_files()
-
-            folder = addon.xml_folder_of(filename_full)
-            filename = os.path.relpath(filename_full, os.path.join(addon.path, folder))
-
-            addon.reload(filename_full)
-            _remember_disk_state()
-
-            from .libs.utils.xml import parse_error_issue
-
-            self.root = get_root_from_file(filename_full)
-            if self.root is None:
-                issues = [parse_error_issue(filename_full)]
-
-                def _show_parse_error():
-                    self._clear_phantoms(view)
-                    self._show_validation_phantoms(view, issues)
-                    line_num = issues[0]["line"]
-                    point = view.text_point(max(0, line_num - 1), 0)
-                    view.show_at_center(point)
-
-                sublime.set_timeout(_show_parse_error, 0)
-                return
-
-            self.tree = ET.ElementTree(self.root)
-            self._index_nodes()
-
-            needs_reload = (
-                folder == "colors"
-                or (folder in addon.window_files and filename in addon.window_files[folder])
-            )
-
-            if self.settings.get("debug_mode", False):
-                log = logging.getLogger("KodiDevKit.save")
-                log.debug(
-                    "on_post_save: needs_reload=%s | auto_reload_skin=%s | auto_skin_check=%s | file=%s | view_id=%s",
-                    needs_reload,
-                    self.settings.get("auto_reload_skin", False),
-                    self.settings.get("auto_skin_check", True),
-                    (view.file_name() or "Untitled"),
-                    view.id(),
-                )
-
-            window = view.window()
-
-            if needs_reload and window and self.settings.get("auto_reload_skin", False):
-                window.run_command("kodidevkit_execute_builtin", {"builtin": "ReloadSkin()"})
-
-            if window and self.settings.get("auto_skin_check", True):
-                # an add-on's resources/settings.xml has its own schema; a skin's is checked
-                is_addon_settings = (
-                    filename.lower() == "settings.xml"
-                    and ("resources" in filename_full.replace("\\", "/").lower().split("/"))
-                    and folder.lower() not in ["1080i", "720p", "16x9"]
-                )
-
-                if not is_addon_settings:
-                    all_issues = INFOS.check_file(filename_full)
-
-                    # None means the file is excluded, such as one in the shortcuts folder
-                    if all_issues is None:
-                        sublime.set_timeout(lambda: self._clear_phantoms(view), 0)
-                        return
-
-                    severity_rank = {"error": 0, "warning": 1}
-                    min_level = self.settings.get("phantom_severity_level", "warning")
-                    max_rank = severity_rank.get(min_level, 1)
-                    hide_include_warnings = self.settings.get("hide_include_warnings", True)
-                    issues = [
-                        i for i in all_issues
-                        if severity_rank.get(i.get("severity", "warning"), 1) <= max_rank
-                        and not i.get("muted")
-                        and self._issue_in_file(i, filename_full)
-                        and not (hide_include_warnings
-                                 and i.get("include_name")
-                                 and i.get("severity") != "error")
-                    ]
-
-                    def _show():
-                        self._clear_phantoms(view)
-
-                        try:
-                            rel = os.path.relpath(filename_full, addon.path) if addon and addon.path else os.path.basename(filename_full)
-                        except Exception:
-                            rel = os.path.basename(filename_full)
-
-                        if issues:
-                            self._show_validation_phantoms(view, issues)
-                            first_line = min(issue.get("line", 1) for issue in issues)
-                            first_line_idx = max(0, first_line - 1)
-                            point = view.text_point(first_line_idx, 0)
-                            view.show_at_center(point)
-
-                            errors = sum(1 for i in issues if i.get("severity") == "error")
-                            warnings = len(issues) - errors
-                            parts = []
-                            if errors:
-                                parts.append(f"{errors}E")
-                            if warnings:
-                                parts.append(f"{warnings}W")
-                            breakdown = " ".join(parts) if parts else str(len(issues))
-                            sublime.status_message(f"⚠ {len(issues)} issue(s) in {rel} [{breakdown}]")
-                        else:
-                            popup_html = f"""
-                                <body style="margin: 0; padding: 0.5rem 0.8rem; background-color: color(var(--greenish) alpha(0.1)); border-left: 3px solid var(--greenish);">
-                                    <div style="font-size: 1.1rem; color: var(--greenish); font-weight: bold;">✓ No Issues Found</div>
-                                    <div style="margin-top: 0.3rem; font-size: 0.9rem; opacity: 0.9;">in {html.escape(rel)}</div>
-                                </body>
-                            """
-                            view.show_popup(
-                                popup_html,
-                                flags=sublime.HIDE_ON_MOUSE_MOVE_AWAY,
-                                location=-1,
-                                max_width=400
-                            )
-
-                            def hide_popup():
-                                view.hide_popup()
-                            sublime.set_timeout(hide_popup, 3000)
-
-                    sublime.set_timeout(_show, 0)
-
+            if not self._reload_saved_xml(view, addon, filename_full):
+                return None
         elif ext == ".po":
-            if addon:
-                addon.update_labels()
-                _remember_disk_state()
+            addon.update_labels()
+            _remember_disk_state()
 
         save_duration = time.time() - save_start
         logger.debug("on_post_save_async COMPLETE: file=%s duration=%.3fs", os.path.basename(filename_full), save_duration)
 
         return None
+
+    @staticmethod
+    def _drop_media_cache(addon, path):
+        """Drop the cached media completions when the saved image sits in the media folder."""
+        try:
+            if path.startswith(addon.media_path):
+                cache_key = addon.media_path
+                if cache_key in KodiDevKit._media_cache:
+                    logger.debug(f"Media file saved, invalidating cache for {cache_key}")
+                    del KodiDevKit._media_cache[cache_key]
+                    del KodiDevKit._media_cache_timestamp[cache_key]
+        except Exception as e:
+            logger.debug(f"Error invalidating media cache: {e}")
+
+    def _reload_saved_xml(self, view, addon, filename_full):
+        """Reload xml and Kodi's skin if set, revalidate; False if unedited, broken or excluded."""
+        if filename_full not in self._modified_files:
+            return False
+        self._modified_files.discard(filename_full)
+
+        addon.update_xml_files()
+
+        folder = addon.xml_folder_of(filename_full)
+        filename = os.path.relpath(filename_full, os.path.join(addon.path, folder))
+
+        addon.reload(filename_full)
+        _remember_disk_state()
+
+        self.root = get_root_from_file(filename_full)
+        if self.root is None:
+            issues = [parse_error_issue(filename_full)]
+            sublime.set_timeout(lambda: self._show_parse_error(view, issues), 0)
+            return False
+
+        self.tree = ET.ElementTree(self.root)
+        self._index_nodes()
+
+        needs_reload = (
+            folder == "colors"
+            or (folder in addon.window_files and filename in addon.window_files[folder])
+        )
+
+        if self.settings.get("debug_mode", False):
+            log = logging.getLogger("KodiDevKit.save")
+            log.debug(
+                "on_post_save: needs_reload=%s | auto_reload_skin=%s | auto_skin_check=%s | file=%s | view_id=%s",
+                needs_reload,
+                self.settings.get("auto_reload_skin", False),
+                self.settings.get("auto_skin_check", True),
+                (view.file_name() or "Untitled"),
+                view.id(),
+            )
+
+        window = view.window()
+
+        if needs_reload and window and self.settings.get("auto_reload_skin", False):
+            window.run_command("kodidevkit_execute_builtin", {"builtin": "ReloadSkin()"})
+
+        if not window or not self.settings.get("auto_skin_check", True):
+            return True
+        if _is_addon_settings(filename, filename_full, folder):
+            return True
+        return self._check_saved_file(view, addon, filename_full)
+
+    def _show_parse_error(self, view, issues):
+        """Show the parse error as a phantom and scroll to its line."""
+        self._clear_phantoms(view)
+        self._show_validation_phantoms(view, issues)
+        line_num = issues[0]["line"]
+        point = view.text_point(max(0, line_num - 1), 0)
+        view.show_at_center(point)
+
+    def _check_saved_file(self, view, addon, filename_full):
+        """Check the saved file and show what it finds; False when the file is excluded."""
+        all_issues = INFOS.check_file(filename_full)
+        if all_issues is None:
+            sublime.set_timeout(lambda: self._clear_phantoms(view), 0)
+            return False
+        issues = self._phantom_issues(all_issues, filename_full)
+        sublime.set_timeout(lambda: self._show_check_result(view, addon, filename_full, issues), 0)
+        return True
+
+    def _phantom_issues(self, all_issues, filename_full):
+        """Rows phantoms show: severe enough, unmuted, in the file, not a hidden include warning."""
+        severity_rank = {"error": 0, "warning": 1}
+        min_level = self.settings.get("phantom_severity_level", "warning")
+        max_rank = severity_rank.get(min_level, 1)
+        hide_include_warnings = self.settings.get("hide_include_warnings", True)
+        return [
+            i for i in all_issues
+            if severity_rank.get(i.get("severity", "warning"), 1) <= max_rank
+            and not i.get("muted")
+            and self._issue_in_file(i, filename_full)
+            and not (hide_include_warnings
+                     and i.get("include_name")
+                     and i.get("severity") != "error")
+        ]
+
+    def _show_check_result(self, view, addon, filename_full, issues):
+        """Show the check's rows in place of the file's phantoms, or a popup when none."""
+        self._clear_phantoms(view)
+
+        try:
+            rel = os.path.relpath(filename_full, addon.path) if addon.path else os.path.basename(filename_full)
+        except Exception:
+            rel = os.path.basename(filename_full)
+
+        if issues:
+            self._show_issues(view, issues, rel)
+        else:
+            self._show_no_issues(view, rel)
+
+    def _show_issues(self, view, issues, rel):
+        """Show the rows as phantoms, scroll to the first and count them in the status bar."""
+        self._show_validation_phantoms(view, issues)
+        first_line = min(issue.get("line", 1) for issue in issues)
+        first_line_idx = max(0, first_line - 1)
+        point = view.text_point(first_line_idx, 0)
+        view.show_at_center(point)
+
+        errors = sum(1 for i in issues if i.get("severity") == "error")
+        warnings = len(issues) - errors
+        parts = []
+        if errors:
+            parts.append(f"{errors}E")
+        if warnings:
+            parts.append(f"{warnings}W")
+        breakdown = " ".join(parts) if parts else str(len(issues))
+        sublime.status_message(f"⚠ {len(issues)} issue(s) in {rel} [{breakdown}]")
+
+    @staticmethod
+    def _show_no_issues(view, rel):
+        """Show a popup saying the file has no issues, closing it after three seconds."""
+        popup_html = f"""
+            <body style="margin: 0; padding: 0.5rem 0.8rem;
+                background-color: color(var(--greenish) alpha(0.1));
+                border-left: 3px solid var(--greenish);">
+                <div style="font-size: 1.1rem; color: var(--greenish);
+                    font-weight: bold;">✓ No Issues Found</div>
+                <div style="margin-top: 0.3rem; font-size: 0.9rem;
+                    opacity: 0.9;">in {html.escape(rel)}</div>
+            </body>
+        """
+        view.show_popup(
+            popup_html,
+            flags=sublime.HIDE_ON_MOUSE_MOVE_AWAY,
+            location=-1,
+            max_width=400
+        )
+        sublime.set_timeout(view.hide_popup, 3000)
 
     def check_status(self):
         """Check the active view: sync the project, reparse an add-on XML file, assign syntax."""
