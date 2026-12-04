@@ -5,6 +5,9 @@ import glob
 import webbrowser
 import os
 import logging
+import threading
+import time
+import traceback
 from lxml import etree as ET
 
 import sublime
@@ -505,7 +508,6 @@ class KodidevkitShowValidationReportCommand(sublime_plugin.WindowCommand):
     def run(self):
         """Re-init the project, run every check off the main thread and open the report."""
         from .libs.infoprovider.provider import INFOS as provider
-        from .libs.reporting import html as report_generator
         from .libs.reporting import server as report_server
         from .libs.sublime.scratch import ReportProgressView
 
@@ -531,103 +533,113 @@ class KodidevkitShowValidationReportCommand(sublime_plugin.WindowCommand):
         progress = ReportProgressView(self.window)
         progress.set_total_steps(11)
 
-        def update_progress(step, message):
-            progress.update_step(step, message)
-
-        def clear_progress():
-            progress.close()
-
-        def run_checks():
-            try:
-                runner = ValidationRunner(provider, update_progress)
-                all_issues = runner.run_all()
-
-                total_issues = sum(len(issues) for issues in all_issues.values())
-                update_progress(11, f"Generating report... ({total_issues} issues found)")
-
-                if provider.addon and provider.addon.path:
-                    skin_name = provider.addon.name if provider.addon.name else os.path.basename(provider.addon.path)
-                else:
-                    skin_name = "Unknown"
-
-                from datetime import datetime
-                import time
-                timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-                addon_path = provider.addon.path if provider.addon else ""
-                report_path = _report_path(addon_path, skin_name)
-                report_server.set_report_data(all_issues, skin_name, addon_path, timestamp)
-
-                last_update = {'time': time.time(), 'stop_heartbeat': False}
-
-                def heartbeat_monitor():
-                    """Warn the user if report generation seems stuck."""
-                    while not last_update['stop_heartbeat']:
-                        time.sleep(5)
-                        if last_update['stop_heartbeat']:
-                            break
-
-                        elapsed = time.time() - last_update['time']
-
-                        if elapsed > 30:
-                            update_progress(11,
-                                f"⚠ Report generation taking longer than expected ({int(elapsed)}s)... "
-                                f"If stuck, close this view and check console for errors.")
-                        elif elapsed > 10:
-                            update_progress(11,
-                                f"Still working on report generation... ({int(elapsed)}s elapsed)")
-
-                import threading
-                heartbeat_thread = threading.Thread(target=heartbeat_monitor, daemon=True)
-                heartbeat_thread.start()
-
-                def report_progress(message):
-                    """Status callback the report generator calls during build."""
-                    last_update['time'] = time.time()
-                    update_progress(11, f"Report: {message}")
-
-                try:
-                    hide_inc = sublime.load_settings(SETTINGS_FILE).get("hide_include_warnings", True)
-                    report_path = report_generator.generate_html_report(
-                        all_issues=all_issues,
-                        skin_name=skin_name,
-                        skin_path=addon_path,
-                        output_path=report_path,
-                        server_port=server_port,
-                        progress_callback=report_progress,
-                        hide_include_warnings=hide_inc
-                    )
-                finally:
-                    last_update['stop_heartbeat'] = True
-
-                def open_browser():
-                    import pathlib
-                    file_url = pathlib.Path(report_path).as_uri()
-                    webbrowser.open(file_url)
-                    clear_progress()
-
-                sublime.set_timeout(open_browser, 0)
-
-            except Exception as e:
-                import traceback
-                error_details = traceback.format_exc()
-                error_message = str(e)
-
-                logging.error(f"Validation error: {error_message}\n{error_details}")
-
-                def show_error():
-                    clear_progress()
-                    sublime.error_message(
-                        f"Validation failed with error:\n\n{error_message}\n\n"
-                        f"Check the Sublime Text console for details."
-                    )
-
-                sublime.set_timeout(show_error, 0)
-
-        import threading
-        thread = threading.Thread(target=run_checks)
+        thread = threading.Thread(target=lambda: _run_report(provider, progress, server_port))
         thread.daemon = True
         thread.start()
+
+
+class _ReportHeartbeat:
+    """Watcher warning in the progress view while the report build goes quiet."""
+
+    def __init__(self, update_progress):
+        self.update_progress = update_progress
+        self.last_update = time.time()
+        self.stopped = False
+
+    def start(self):
+        """Start watching on a daemon thread."""
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def report(self, message):
+        """Report a build step in the progress view, restarting the quiet clock."""
+        self.last_update = time.time()
+        self.update_progress(11, f"Report: {message}")
+
+    def _watch(self):
+        """Watch the build every 5 s until stopped, warning after 10 s and 30 s without a step."""
+        while not self.stopped:
+            time.sleep(5)
+            if self.stopped:
+                break
+
+            elapsed = time.time() - self.last_update
+
+            if elapsed > 30:
+                self.update_progress(11,
+                    f"⚠ Report generation taking longer than expected ({int(elapsed)}s)... "
+                    f"If stuck, close this view and check console for errors.")
+            elif elapsed > 10:
+                self.update_progress(11,
+                    f"Still working on report generation... ({int(elapsed)}s elapsed)")
+
+
+def _run_report(provider, progress, server_port):
+    """Run every check, write the report and open it; a failure is logged and shown in a dialog."""
+    try:
+        all_issues = ValidationRunner(provider, progress.update_step).run_all()
+
+        total_issues = sum(len(issues) for issues in all_issues.values())
+        progress.update_step(11, f"Generating report... ({total_issues} issues found)")
+
+        report_path = _write_report(provider, all_issues, server_port, progress.update_step)
+        sublime.set_timeout(lambda: _open_report(report_path, progress), 0)
+
+    except Exception as e:
+        error_details = traceback.format_exc()
+        error_message = str(e)
+
+        logging.error(f"Validation error: {error_message}\n{error_details}")
+        sublime.set_timeout(lambda: _show_report_error(progress, error_message), 0)
+
+
+def _write_report(provider, all_issues, server_port, update_progress):
+    """Write the HTML report and hand its data to the report server; return the report's path."""
+    from datetime import datetime
+    from .libs.reporting import html as report_generator
+    from .libs.reporting import server as report_server
+
+    if provider.addon and provider.addon.path:
+        skin_name = provider.addon.name if provider.addon.name else os.path.basename(provider.addon.path)
+    else:
+        skin_name = "Unknown"
+
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    addon_path = provider.addon.path if provider.addon else ""
+    report_path = _report_path(addon_path, skin_name)
+    report_server.set_report_data(all_issues, skin_name, addon_path, timestamp)
+
+    heartbeat = _ReportHeartbeat(update_progress)
+    heartbeat.start()
+    try:
+        hide_inc = sublime.load_settings(SETTINGS_FILE).get("hide_include_warnings", True)
+        return report_generator.generate_html_report(
+            all_issues=all_issues,
+            skin_name=skin_name,
+            skin_path=addon_path,
+            output_path=report_path,
+            server_port=server_port,
+            progress_callback=heartbeat.report,
+            hide_include_warnings=hide_inc
+        )
+    finally:
+        heartbeat.stopped = True
+
+
+def _open_report(report_path, progress):
+    """Open the report in the browser and close the progress view."""
+    import pathlib
+    webbrowser.open(pathlib.Path(report_path).as_uri())
+    progress.close()
+
+
+def _show_report_error(progress, message):
+    """Close the progress view and show the validation error in a dialog."""
+    progress.close()
+    sublime.error_message(
+        f"Validation failed with error:\n\n{message}\n\n"
+        f"Check the Sublime Text console for details."
+    )
 
 
 def _report_entry(report_path):
