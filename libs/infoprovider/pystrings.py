@@ -52,13 +52,30 @@ def _enclosing_callee(line, pos):
 
 def label_at(line, col, source_of):
     """The string id under the cursor as (addon id or None, label id, source), or None."""
+    found = _macro_label_at(line, col)
+    if found:
+        return found
+    number = _number_at(line, col)
+    if number is None:
+        return None
+    label, callee = number
+    source = source_of(callee) if callee else None
+    return (None, label, source) if source else None
+
+
+def _macro_label_at(line, col):
+    """The id of an $ADDON[] or $LOCALIZE[] macro under the cursor, or None."""
     for pattern, has_addon in ((_ADDON_MACRO, True), (_LOCALIZE_MACRO, False)):
         for m in pattern.finditer(line):
             if m.start() <= col <= m.end():
                 if has_addon:
                     return m.group(1), m.group(2), SOURCE_ADDON
                 return None, m.group(1), SOURCE_KODI
+    return None
 
+
+def _number_at(line, col):
+    """The bare number under the cursor and the callee taking it first, or None inside a name."""
     for m in _NUMBER.finditer(line):
         if not m.start() <= col <= m.end():
             continue
@@ -66,9 +83,7 @@ def label_at(line, col, source_of):
         after = line[m.end()] if m.end() < len(line) else ""
         if before.isalnum() or before in "_." or after.isalpha() or after in "_.":
             return None
-        callee = _enclosing_callee(line, m.start())
-        source = source_of(callee) if callee else None
-        return (None, m.group(0), source) if source else None
+        return m.group(0), _enclosing_callee(line, m.start())
     return None
 
 
@@ -277,17 +292,23 @@ class Resolver:
         for _ in range(len(pending) + 1):
             changed = False
             for path, name, calls, is_attr in pending:
-                table, key = (self.attrs, name) if is_attr else (self.names, (path, name))
-                sources = {self.source(path, callee) for callee in calls} - {None}
-                sources.add(table.get(key))
-                sources.discard(None)
-                # a wrapper reaching both tables shows every source, as a Kodi lookup does
-                source = SOURCE_ADDON if sources == {SOURCE_ADDON} else SOURCE_KODI if sources else None
-                if source and table.get(key) != source:
-                    table[key] = source
-                    changed = True
+                reached = {self.source(path, callee) for callee in calls}
+                changed = self._record_source(path, name, is_attr, reached) or changed
             if not changed:
                 break
+
+    def _record_source(self, path, name, is_attr, reached):
+        """Record a wrapper's source from what its calls reach and what it held; True on change."""
+        table, key = (self.attrs, name) if is_attr else (self.names, (path, name))
+        sources = reached - {None}
+        sources.add(table.get(key))
+        sources.discard(None)
+        # a wrapper reaching both tables shows every source, as a Kodi lookup does
+        source = SOURCE_ADDON if sources == {SOURCE_ADDON} else SOURCE_KODI if sources else None
+        if source and table.get(key) != source:
+            table[key] = source
+            return True
+        return False
 
 
 def dependency_roots(addon_path):
