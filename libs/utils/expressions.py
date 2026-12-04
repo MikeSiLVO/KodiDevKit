@@ -305,62 +305,59 @@ def _kodi_macro_mask(text: str) -> set:
 
 def extract_expression_at_offset(line_text: str, cursor_offset: int) -> str:
     """Smallest Kodi boolean sub-expression around the offset, its leading ! included."""
-    # operators are [ ] ! + |; parens hold a call together
     if not line_text:
         return ""
-    n = len(line_text)
-    cursor_offset = max(0, min(cursor_offset, n))
+    text, cursor = _enclosing_text(line_text, cursor_offset)
+    top = _top_level_indices(text)
+    start = _operand_start(text, cursor, top)
+    end = next((i for i in range(cursor, len(text)) if i in top and text[i] in _BOUNDARIES), len(text))
+    return text[start:end].strip()
 
-    xml_delims = '"<>\n\r'
-    enc_left = cursor_offset
-    while enc_left > 0 and line_text[enc_left - 1] not in xml_delims:
-        enc_left -= 1
-    enc_right = cursor_offset
-    while enc_right < n and line_text[enc_right] not in xml_delims:
-        enc_right += 1
 
-    enc = line_text[enc_left:enc_right]
-    cur = cursor_offset - enc_left
-    masked = _kodi_macro_mask(enc)
+_XML_DELIMITERS = '"<>\n\r'
+_BOUNDARIES = "+|[]"
 
-    depths = []
-    d = 0
-    for i, ch in enumerate(enc):
-        depths.append(d)
+
+def _enclosing_text(line_text: str, offset: int) -> tuple[str, int]:
+    """Text out to a quote, angle bracket or line break on each side, and the position in it."""
+    offset = max(0, min(offset, len(line_text)))
+    left = offset
+    while left > 0 and line_text[left - 1] not in _XML_DELIMITERS:
+        left -= 1
+    right = offset
+    while right < len(line_text) and line_text[right] not in _XML_DELIMITERS:
+        right += 1
+    return line_text[left:right], offset - left
+
+
+def _top_level_indices(text: str) -> set:
+    """Indices outside every macro and parenthesis, the only places an operator splits."""
+    masked = _kodi_macro_mask(text)
+    top = set()
+    depth = 0
+    for i, char in enumerate(text):
         if i in masked:
             continue
-        if ch == '(':
-            d += 1
-        elif ch == ')' and d > 0:
-            d -= 1
+        if depth == 0:
+            top.add(i)
+        if char == "(":
+            depth += 1
+        elif char == ")" and depth > 0:
+            depth -= 1
+    return top
 
-    boundary = set('+|[]')
 
-    def active(i: int) -> bool:
-        return i not in masked and depths[i] == 0
-
-    sub_left = 0
+def _operand_start(text: str, cursor: int, top: set) -> int:
+    """Start of the operand at a position: past the nearest boundary, at a leading '!' if any."""
     leftmost_bang = None
-    for i in range(cur - 1, -1, -1):
-        if not active(i):
+    for i in range(cursor - 1, -1, -1):
+        if i not in top:
             continue
-        ch = enc[i]
-        if ch in boundary:
-            sub_left = leftmost_bang if leftmost_bang is not None else i + 1
-            break
-        if ch == '!':
+        if text[i] in _BOUNDARIES:
+            return leftmost_bang if leftmost_bang is not None else i + 1
+        if text[i] == "!":
             leftmost_bang = i
-    else:
-        if leftmost_bang is not None:
-            sub_left = leftmost_bang
-
-    sub_right = len(enc)
-    for i in range(cur, len(enc)):
-        if active(i) and enc[i] in boundary:
-            sub_right = i
-            break
-
-    return enc[sub_left:sub_right].strip()
+    return leftmost_bang if leftmost_bang is not None else 0
 
 
 def get_param_names_in_context(include_node, xpath_pattern: str) -> set[str]:
