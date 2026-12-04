@@ -117,24 +117,9 @@ def _as_tinyxml(text):
     n = len(text)
     while i < n:
         if text.startswith("<!--", i):
-            end = text.find("-->", i + 4)
-            if end == -1:
-                out.append(text[i:])
-                break
-            out.append("<!--" + "\n" * text.count("\n", i, end) + "-->")
-            i = end + 3
-        elif text.startswith("<![CDATA[", i) or text.startswith("<?", i) or text.startswith("<!", i):
-            closer = "]]>" if text.startswith("<![CDATA[", i) else ">"
-            end = text.find(closer, i + 2)
-            if end == -1:
-                out.append(text[i:])
-                break
-            piece = text[i:end + len(closer)]
-            # a declaration after anything else would fail the strict parse
-            if _DECLARATION.match(piece) and any(out):
-                piece = "\n" * piece.count("\n")
-            out.append(piece)
-            i = end + len(closer)
+            i = _copy_comment(text, i, out)
+        elif text.startswith("<!", i) or text.startswith("<?", i):
+            i = _copy_markup(text, i, out)
         elif text[i] == "<":
             i = _copy_tag(text, i, out)
         elif text[i] == "&" and not _ENTITY.match(text, i):
@@ -146,6 +131,31 @@ def _as_tinyxml(text):
             out.append(text[i])
             i += 1
     return "".join(out)
+
+
+def _copy_comment(text, i, out):
+    """Copy the comment at the index as its line breaks alone, unclosed as is; index after."""
+    end = text.find("-->", i + 4)
+    if end == -1:
+        out.append(text[i:])
+        return len(text)
+    out.append("<!--" + "\n" * text.count("\n", i, end) + "-->")
+    return end + 3
+
+
+def _copy_markup(text, i, out):
+    """Copy the CDATA, <!...> or <?...> at the index, a late <?xml blanked; index after."""
+    closer = "]]>" if text.startswith("<![CDATA[", i) else ">"
+    end = text.find(closer, i + 2)
+    if end == -1:
+        out.append(text[i:])
+        return len(text)
+    piece = text[i:end + len(closer)]
+    # a declaration after anything else would fail the strict parse
+    if _DECLARATION.match(piece) and any(out):
+        piece = "\n" * piece.count("\n")
+    out.append(piece)
+    return end + len(closer)
 
 
 def _copy_tag(text, i, out):
