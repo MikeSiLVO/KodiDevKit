@@ -62,6 +62,24 @@ def _font_row(node, font_file_path: str) -> Optional[Dict]:
     }
 
 
+def _font_rows(font_file: str, folder: str, resolver) -> List[Dict]:
+    """Read the fonts of every fontset with an id, includes expanded if asked."""
+    root = get_root_from_file(font_file)
+    if root is None:
+        return []
+    if file_needs_expansion(font_file) and resolver:
+        # resolved on a copy; the parse cache shares this root with every other reader
+        root = copy.deepcopy(root)
+        try:
+            resolver.resolve(root, folder, source_file=font_file)
+        except Exception as e:
+            logger.debug("Failed to expand includes in Font.xml: %s", e)
+    # Kodi loads no fontset without an id
+    fontsets = [fs for fs in root.findall("fontset") if fs.get("id")]
+    rows = (_font_row(node, font_file) for fontset in fontsets for node in fontset.findall("font"))
+    return [row for row in rows if row]
+
+
 class SkinResources:
     """Reads a skin's colors, fonts and media file list off disk."""
 
@@ -106,41 +124,14 @@ class SkinResources:
         return colors, theme_names, default_path
 
     def load_fonts(self, resolver=None) -> Tuple[Dict[str, List[Dict]], Optional[str]]:
-        """Load each folder's Font.xml, includes expanded; returns fonts per folder, last file."""
+        """Load each Font.xml, includes expanded if asked; returns fonts per folder, last file."""
         fonts = {}
         font_file = None
-
         for folder in self.xml_folders:
             paths = xml_folder_paths(self.skin_path, folder, self.default_folder, "Font.xml", "font.xml")
             font_file = check_paths(paths)
-            if not font_file:
-                continue
-
-            fonts[folder] = []
-
-            root = get_root_from_file(font_file)
-            if root is None:
-                continue
-
-            if file_needs_expansion(font_file) and resolver:
-                # resolved on a copy; the parse cache shares this root with every other reader
-                root = copy.deepcopy(root)
-                try:
-                    resolver.resolve(root, folder, source_file=font_file)
-                except Exception as e:
-                    logger.debug("Failed to expand includes in Font.xml: %s", e)
-
-            # Kodi loads no fontset without an id
-            fontsets = [fs for fs in root.findall("fontset") if fs.get("id")]
-            if not fontsets:
-                continue
-
-            for fontset in fontsets:
-                for font_node in fontset.findall("font"):
-                    font = _font_row(font_node, font_file)
-                    if font:
-                        fonts[folder].append(font)
-
+            if font_file:
+                fonts[folder] = _font_rows(font_file, folder, resolver)
         return fonts, font_file
 
     def load_media_files(self, media_path: str) -> Generator[str, None, None]:
