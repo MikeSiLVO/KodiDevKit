@@ -62,6 +62,12 @@ def _with_call(ready_child, call_line, call_file):
     return cloned
 
 
+def _drops_forward(node, status):
+    """True when a lone undefined $PARAM forwarded as a param value drops the <param>."""
+    parent = node.getparent()
+    return status == "SINGLE_UNDEFINED" and node.tag == "param" and parent is not None and parent.tag == "include"
+
+
 class _IncludeCall(NamedTuple):
     """An include call matched to its definition, with the params and ancestry it splices with."""
 
@@ -328,7 +334,7 @@ class SkinResolution:
                     nested_inc.set("_kdk_inc_path", child_path_attr)
             node.insert(list(node).index(include_node), cloned_child)
             self._insert_nested(node, include_node, cloned_child)
-            self._resolve_params_for_node(cloned_child, call.params, include_node)
+            self._resolve_params_for_node(cloned_child, call.params)
 
     def _insert_nested(self, parent_node, include_node, inserted_node):
         """Insert the call's children at the <nested/> marker."""
@@ -351,8 +357,8 @@ class SkinResolution:
             else:
                 parent_node.remove(inserted_node)
 
-    def _resolve_params_for_node(self, node, params: dict, include_node=None):
-        """Resolve $PARAM through a subtree, stamping filled parts, dropping an unset forward."""
+    def _resolve_params_for_node(self, node, params: dict):
+        """Resolve $PARAM through a subtree, stamping filled parts, dropping undefined forwards."""
         if node is None:
             return
 
@@ -361,30 +367,18 @@ class SkinResolution:
             if "$" not in attr_value:
                 continue
             resolved, status = resolve_params_in_text(attr_value, params)
-
-            # a lone undefined $PARAM forwarded as a param value drops the <param>; default wins
-            if (status == "SINGLE_UNDEFINED" and
-                node.tag == "param" and
-                attr_name == "value" and
-                node.getparent() is not None and
-                node.getparent().tag == "include"):
+            if attr_name == "value" and _drops_forward(node, status):
                 node.getparent().remove(node)
                 return
-
             node.attrib[attr_name] = resolved
             if status != "NO_PARAMS":
                 filled.add(attr_name)
 
         if node.text and "$" in node.text:
             resolved, status = resolve_params_in_text(node.text, params)
-
-            if (status == "SINGLE_UNDEFINED" and
-                node.tag == "param" and
-                node.getparent() is not None and
-                node.getparent().tag == "include"):
+            if _drops_forward(node, status):
                 node.getparent().remove(node)
                 return
-
             node.text = resolved
             if status != "NO_PARAMS":
                 filled.add(PARAM_TEXT)
@@ -393,7 +387,7 @@ class SkinResolution:
             node.set("_kdk_param_parts", " ".join(sorted(filled)))
 
         for child in list(node):
-            self._resolve_params_for_node(child, params, include_node)
+            self._resolve_params_for_node(child, params)
 
     @staticmethod
     def _stamp_call(node, call_line: str, inc_name: str, inc_file: str, call_file: str):
