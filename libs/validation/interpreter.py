@@ -678,41 +678,38 @@ class XmlInterpreter:
             return
         if not is_attr and name in ("width", "height") and text.lower().startswith("auto"):
             return
-        where = name if is_attr else f"<{name}>"
-        part = name if is_attr else PARAM_TEXT
         if not self._looks_like_unresolved(text):
             # tag text also takes %, r and comma lists that the value types do not describe
-            if is_attr and extract_number_value(text):
-                self._add_issue(node, SEVERITY_ERROR,
-                                f'Kodi expands $NUMBER[] only in labels, so {where}="{text}" is not a number',
-                                rule="xml.invalid-value", subject=name, part=part)
-            elif is_attr:
-                self._add_issue(node, SEVERITY_ERROR, f"invalid integer value for {where}: {text}",
-                                rule="xml.invalid-value", subject=name, part=part)
-        elif name not in (SkinInclude.constant_attribs if is_attr else SkinInclude.constant_nodes):
-            self._add_issue(node, SEVERITY_ERROR,
-                            f"{where} value {text}: Kodi does not substitute constants in {where}",
-                            rule="xml.constant-not-substituted", subject=text, part=part)
-        elif is_attr and SkinInclude.text_takes_constants(node):
-            self._add_issue(node, SEVERITY_ERROR,
-                            f'<{node.tag}> has text, so Kodi substitutes constants there and not in {where}; '
-                            f'{where}="{text}" reads as 0',
-                            rule="xml.constant-not-substituted", subject=text, part=part)
-        elif text in self.constants and text != value:
-            self._add_issue(node, SEVERITY_ERROR,
-                            f"{where} value '{text}' has spaces or line breaks around it; Kodi keeps them, "
-                            f"so it substitutes no constant and reads 0",
-                            rule="xml.undefined-constant", subject=text, part=part)
-        elif text in self.constants:
-            # a file walked without resolving still carries the name Kodi substitutes
+            if is_attr:
+                message = (f'Kodi expands $NUMBER[] only in labels, so {name}="{text}" is not a number'
+                           if extract_number_value(text) else f"invalid integer value for {name}: {text}")
+                self._add_issue(node, SEVERITY_ERROR, message, rule="xml.invalid-value", subject=name, part=name)
             return
-        elif self.runtime_generator:
-            self._add_issue(node, SEVERITY_WARNING,
-                            f"{where} value {text} is not a defined constant, unless a runtime generator adds it",
-                            rule="xml.undefined-constant", subject=text, part=part)
-        else:
-            self._add_issue(node, SEVERITY_ERROR, f"{where} value {text} is not a number or a defined constant",
-                            rule="xml.undefined-constant", subject=text, part=part)
+        problem = self._constant_problem(node, name, is_attr, value)
+        if problem:
+            severity, message, rule = problem
+            self._add_issue(node, severity, message, rule=rule, subject=text, part=name if is_attr else PARAM_TEXT)
+
+    def _constant_problem(self, node, name: str, is_attr: bool, value: str):
+        """Severity, message and rule for a name in a number field, None if Kodi substitutes it."""
+        text = value.strip()
+        where = name if is_attr else f"<{name}>"
+        if name not in (SkinInclude.constant_attribs if is_attr else SkinInclude.constant_nodes):
+            return (SEVERITY_ERROR, f"{where} value {text}: Kodi does not substitute constants in {where}",
+                    "xml.constant-not-substituted")
+        if is_attr and SkinInclude.text_takes_constants(node):
+            return (SEVERITY_ERROR, f'<{node.tag}> has text, so Kodi substitutes constants there and not in '
+                    f'{where}; {where}="{text}" reads as 0', "xml.constant-not-substituted")
+        if text in self.constants and text != value:
+            return (SEVERITY_ERROR, f"{where} value '{text}' has spaces or line breaks around it; Kodi keeps them, "
+                    f"so it substitutes no constant and reads 0", "xml.undefined-constant")
+        if text in self.constants:
+            # a file walked without resolving still carries the name Kodi substitutes
+            return None
+        if self.runtime_generator:
+            return (SEVERITY_WARNING, f"{where} value {text} is not a defined constant, unless a runtime generator "
+                    f"adds it", "xml.undefined-constant")
+        return SEVERITY_ERROR, f"{where} value {text} is not a number or a defined constant", "xml.undefined-constant"
 
     @staticmethod
     def _looks_like_unresolved(value: str) -> bool:
