@@ -7,6 +7,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 from .expressions import PARAM_PATTERN, resolve_params_in_text
+from .xml import get_root_from_file
 
 logger = logging.getLogger(__name__)
 if not logger.handlers:
@@ -452,89 +453,66 @@ def skinshortcuts_files(addon_path):
     return [os.path.join(folder, name) for name in names if name.lower().endswith(".xml")]
 
 
+def _shortcuts_root(path):
+    """Root of a shortcuts file, or None when it is missing or cannot be parsed."""
+    return get_root_from_file(path) if os.path.isfile(path) else None
+
+
 def find_includes_in_skinshortcuts_template(template_path, known_include_names):
-    """Known include names the shortcuts template refers to, in text or in an attribute."""
-    from .xml import get_root_from_file
-
-    if not os.path.isfile(template_path):
-        return set()
-
-    root = get_root_from_file(template_path)
+    """Known include names in the shortcuts template's text or content and include attributes."""
+    root = _shortcuts_root(template_path)
     if root is None:
         return set()
 
     referenced = set()
-
     try:
         for text in root.xpath(".//text()"):
-            text_stripped = text.strip()
-            if not text_stripped or is_runtime_placeholder(text_stripped):
-                continue
-            for include_name in known_include_names:
-                if include_name in text_stripped:
-                    referenced.add(include_name)
-
+            stripped = text.strip()
+            if stripped and not is_runtime_placeholder(stripped):
+                referenced.update(name for name in known_include_names if name in stripped)
         for attr in ("content", "include"):
-            for elem in root.xpath(f".//*[@{attr}]"):
-                value = elem.get(attr, "")
-                if not value or is_runtime_placeholder(value):
-                    continue
-                if value in known_include_names:
-                    referenced.add(value)
-
+            values = (elem.get(attr, "") for elem in root.xpath(f".//*[@{attr}]"))
+            referenced.update(value for value in values
+                              if value and not is_runtime_placeholder(value) and value in known_include_names)
     except Exception:
         logger.exception("Error parsing SkinShortcuts template at %s", template_path)
 
     return referenced
 
 
-def find_variables_in_skinshortcuts_file(template_path, known_variable_names):
+_VAR_NAME = re.compile(r"\$(?:ESC)?VAR\[(.*?)\]", re.IGNORECASE)
+
+
+def _known_variables(text, known_variable_names):
+    """Yield each known name a $VAR or $ESCVAR uses, placeholders left out."""
+    for match in _VAR_NAME.finditer(text):
+        name = match.group(1).split(",")[0]
+        if not is_runtime_placeholder(name) and name in known_variable_names:
+            yield name
+
+
+def find_variables_in_skinshortcuts_file(path, known_variable_names):
     """Known variable names a shortcuts file refers to, in text or in an attribute."""
-    from .xml import get_root_from_file
-
-    if not os.path.isfile(template_path):
-        return set()
-
-    root = get_root_from_file(template_path)
+    root = _shortcuts_root(path)
     if root is None:
         return set()
 
     referenced = set()
-    var_pattern = re.compile(r"\$(?:ESC)?VAR\[(.*?)\]", re.IGNORECASE)
-
-    def _scan(text):
-        for match in var_pattern.finditer(text):
-            var_name = match.group(1).split(",")[0]
-            if is_runtime_placeholder(var_name):
-                continue
-            if var_name in known_variable_names:
-                referenced.add(var_name)
-
     try:
         for text in root.xpath(".//text()"):
-            text_stripped = text.strip()
-            if text_stripped:
-                _scan(text_stripped)
-
+            referenced.update(_known_variables(text.strip(), known_variable_names))
         for elem in root.iter():
             for value in elem.attrib.values():
-                if "$VAR[" in value.upper() or "$ESCVAR[" in value.upper():
-                    _scan(value)
-
+                referenced.update(_known_variables(value, known_variable_names))
     except Exception:
-        logger.exception("Error parsing SkinShortcuts template for variables at %s", template_path)
+        logger.exception("Error parsing SkinShortcuts file for variables at %s", path)
 
     return referenced
 
 
 def find_variable_definitions_in_skinshortcuts_template(template_path):
     """Variable names the shortcuts template declares, which count as defined for the skin."""
-    from .xml import get_root_from_file
-
-    if not os.path.isfile(template_path):
-        return set()
-
-    root = get_root_from_file(template_path)
+    root = _shortcuts_root(template_path)
     if root is None:
         return set()
 
