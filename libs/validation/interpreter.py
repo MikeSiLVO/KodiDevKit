@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 import re
 
@@ -107,6 +108,21 @@ def _same_value(a, b) -> bool:
     def attrs(el):
         return {k: v for k, v in el.attrib.items() if not k.startswith("_kdk_")}
     return (a.text or "").strip() == (b.text or "").strip() and attrs(a) == attrs(b)
+
+
+def _url_faults(node, urls: UrlValues):
+    """Yield issue args per unsafe URL value in the element's authored text, once per target."""
+    reported = set()
+    for text in [node.text or ""] + [v for k, v in node.attrib.items() if not k.startswith("_kdk_")]:
+        if "$" not in text:
+            continue
+        xsp = ((expression, keyword, kind, "xsp", None) for expression, keyword, kind in urls.xsp_faults(text))
+        plugin = ((expression, keyword, kind, "plugin", variable)
+                  for expression, keyword, kind, variable in urls.plugin_faults(text))
+        for expression, keyword, kind, target, variable in itertools.chain(xsp, plugin):
+            if (target, expression) not in reported:
+                reported.add((target, expression))
+                yield expression, keyword, kind, target, variable
 
 
 # control children read by the loader itself rather than listed per type in controls.xml
@@ -502,18 +518,8 @@ class XmlInterpreter:
         for node in root.iter():
             if not isinstance(node.tag, str):
                 continue
-            reported = set()
-            for text in [node.text or ""] + [v for k, v in node.attrib.items() if not k.startswith("_kdk_")]:
-                if "$" not in text:
-                    continue
-                for expression, keyword, kind in urls.xsp_faults(text):
-                    if ("xsp", expression) not in reported:
-                        reported.add(("xsp", expression))
-                        self._add_url_issue(node, expression, keyword, kind, "xsp")
-                for expression, keyword, kind, variable in urls.plugin_faults(text):
-                    if ("plugin", expression) not in reported:
-                        reported.add(("plugin", expression))
-                        self._add_url_issue(node, expression, keyword, kind, "plugin", variable)
+            for fault in _url_faults(node, urls):
+                self._add_url_issue(node, *fault)
 
     def _add_url_issue(self, node, expression: str, keyword: str, kind: str, target: str, variable: str | None = None):
         """Add the error or warning for one runtime value in an xsp filter or a plugin URL."""
