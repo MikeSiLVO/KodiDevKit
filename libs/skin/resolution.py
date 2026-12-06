@@ -43,6 +43,25 @@ def _clone(element):
     return element.__deepcopy__(None)
 
 
+def _overridden_positions(control):
+    """Default position tags that a posx or posy child replaces."""
+    tags = set()
+    if control.find("posx") is not None:
+        tags.update(("left", "right", "centerleft", "centerright"))
+    if control.find("posy") is not None:
+        tags.update(("top", "bottom", "centertop", "centerbottom"))
+    return tags
+
+
+def _with_call(ready_child, call_line, call_file):
+    """Copy of a ready default child with the control's call site on every element."""
+    cloned = _clone(ready_child)
+    for element in cloned.iter():
+        element.set("_kdk_call_line", call_line)
+        element.set("_kdk_call_file", call_file)
+    return cloned
+
+
 class _IncludeCall(NamedTuple):
     """An include call matched to its definition, with the params and ancestry it splices with."""
 
@@ -137,9 +156,7 @@ class SkinResolution:
             return
 
         default_node, default_file = default_tuple
-
-        has_posx = node.find("posx") is not None
-        has_posy = node.find("posy") is not None
+        overridden = _overridden_positions(node)
 
         # stamp so issues point at the control, not Defaults.xml
         call_line = str(node.sourceline) if node.sourceline else ""
@@ -148,17 +165,10 @@ class SkinResolution:
         ready = self._ready_defaults(folder, control_type, default_node, default_file)
 
         for child, ready_child in zip(default_node, ready):
-            value = child.tag
-            if has_posx and value in ("left", "right", "centerleft", "centerright"):
+            if child.tag in overridden:
                 continue
-            if has_posy and value in ("top", "bottom", "centertop", "centerbottom"):
-                continue
-
             if ready_child is not None and call_line:
-                cloned = _clone(ready_child)
-                for element in cloned.iter():
-                    element.set("_kdk_call_line", call_line)
-                    element.set("_kdk_call_file", call_file)
+                cloned = _with_call(ready_child, call_line, call_file)
             else:
                 cloned = _clone(child)
                 if call_line:
