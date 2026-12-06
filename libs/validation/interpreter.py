@@ -144,6 +144,21 @@ def _map_infos(text: str):
         yield (args[1].strip() if len(args) > 1 else ""), f"{found.group(0)}{','.join(args)}]"
 
 
+def _name_problems(text: str, names: dict) -> list[tuple[str, str, str, str]]:
+    """Severity, message, rule and subject per unknown info, miscounted test or unknown argument."""
+    found = [(SEVERITY_ERROR, f"Kodi has no info '{operand}', it always reads false", "xml.unknown-info", operand)
+             for operand in unknown_infos(text, names)]
+    for operand, test, count in miscounted_string_tests(text, names):
+        found.append((SEVERITY_ERROR, f"Kodi reads {test} only with two arguments; with {count} it has no "
+                                      f"info and always reads false", "xml.unknown-info", operand))
+    for test, arg in unknown_info_arguments(text, names):
+        effect = ("always reads true" if test.lower().endswith(".isempty")
+                  else "reads it as 0" if test.lower().startswith("integer.") else "reads it as empty text")
+        found.append((SEVERITY_ERROR, f"Kodi has no info '{arg}', so {test} {effect}",
+                      "xml.unknown-info-argument", arg))
+    return found
+
+
 # control children read by the loader itself rather than listed per type in controls.xml
 STRUCTURAL_TAGS = frozenset({"control", "include", "content"}) | ALL_LAYOUT_TAGS | INCLUDE_DEFINITION_TAGS
 
@@ -653,34 +668,26 @@ class XmlInterpreter:
         # unbalanced brackets are already reported by the bracket check
         if not _check_brackets(text):
             return []
-        short = text if len(text) <= 60 else text[:60] + "..."
         problem = check_condition(text)
         if problem and problem[0] == STATE_INVALID:
-            undefined = problem[1].startswith("unknown expression")
-            rule, subject = ("xml.undefined-expression", problem[1].split()[-1]) if undefined else (
-                "xml.unparseable-condition", text)
-            if self.runtime_generator and undefined:
-                return [(SEVERITY_WARNING, f"Condition uses an {problem[1]}, "
-                                           f"unless a runtime generator defines it: {short}", rule, subject)]
-            if undefined and text.strip() == f"$EXP[{subject}]":
-                return [(SEVERITY_ERROR, f"Kodi drops the undefined expression {subject}, so this condition is "
-                                         f"empty, as if none were written: {short}", rule, subject)]
-            return [(SEVERITY_ERROR,
-                     f"Kodi cannot parse this condition ({problem[1]}), it always reads false: {short}",
-                     rule, subject)]
+            return [self._parse_problem(text, problem[1])]
         if not self.info_names:
             return []
-        found = [(SEVERITY_ERROR, f"Kodi has no info '{operand}', it always reads false", "xml.unknown-info", operand)
-                 for operand in unknown_infos(text, self.info_names)]
-        for operand, test, count in miscounted_string_tests(text, self.info_names):
-            found.append((SEVERITY_ERROR, f"Kodi reads {test} only with two arguments; with {count} it has no "
-                                          f"info and always reads false", "xml.unknown-info", operand))
-        for test, arg in unknown_info_arguments(text, self.info_names):
-            effect = ("always reads true" if test.lower().endswith(".isempty")
-                      else "reads it as 0" if test.lower().startswith("integer.") else "reads it as empty text")
-            found.append((SEVERITY_ERROR, f"Kodi has no info '{arg}', so {test} {effect}",
-                          "xml.unknown-info-argument", arg))
-        return found
+        return _name_problems(text, self.info_names)
+
+    def _parse_problem(self, text: str, reason: str) -> tuple[str, str, str, str]:
+        """Severity, message, rule and subject for an unparseable condition or undefined $EXP."""
+        short = text if len(text) <= 60 else text[:60] + "..."
+        undefined = reason.startswith("unknown expression")
+        rule, subject = ("xml.undefined-expression", reason.split()[-1]) if undefined else (
+            "xml.unparseable-condition", text)
+        if self.runtime_generator and undefined:
+            return (SEVERITY_WARNING, f"Condition uses an {reason}, unless a runtime generator defines it: {short}",
+                    rule, subject)
+        if undefined and text.strip() == f"$EXP[{subject}]":
+            return (SEVERITY_ERROR, f"Kodi drops the undefined expression {subject}, so this condition is "
+                                    f"empty, as if none were written: {short}", rule, subject)
+        return SEVERITY_ERROR, f"Kodi cannot parse this condition ({reason}), it always reads false: {short}", rule, subject
 
     def _validate_number(self, node, name: str, is_attr: bool, value: str, value_type: str):
         """Validate a number field, reporting a leftover name or non-numeric attribute text."""
