@@ -125,6 +125,25 @@ def _url_faults(node, urls: UrlValues):
                 yield expression, keyword, kind, target, variable
 
 
+def _unknown_info(name: str, names: dict) -> bool:
+    """True when the name holds no macro and is an info Kodi does not know."""
+    return bool(name) and "$" not in name and not is_known_info(name, names)
+
+
+def _unknown_block_shows(prefix: str, action: bool) -> str:
+    """What an $INFO[] block naming an unknown info shows in a label or an action."""
+    if action:
+        return "is empty when the action runs"
+    return "shows only its prefix" if prefix else "shows nothing"
+
+
+def _map_infos(text: str):
+    """Yield the info name and the call as written per $MAP[] or $ESCMAP[] in the text."""
+    for found in re.finditer(r"\$(?:ESC)?MAP\[", text):
+        args = extract_map_args(text[found.start():]) or []
+        yield (args[1].strip() if len(args) > 1 else ""), f"{found.group(0)}{','.join(args)}]"
+
+
 # control children read by the loader itself rather than listed per type in controls.xml
 STRUCTURAL_TAGS = frozenset({"control", "include", "content"}) | ALL_LAYOUT_TAGS | INCLUDE_DEFINITION_TAGS
 
@@ -489,19 +508,13 @@ class XmlInterpreter:
             return
         text = node.text or ""
         for keyword, name, prefix in info_blocks(text):
-            if name and "$" not in name and not is_known_info(name, self.info_names):
-                if action:
-                    shows = "is empty when the action runs"
-                else:
-                    shows = "shows only its prefix" if prefix else "shows nothing"
-                self._add_issue(node, SEVERITY_ERROR, f"Kodi has no info '{name}', so {keyword}[{name}] {shows}",
+            if _unknown_info(name, self.info_names):
+                self._add_issue(node, SEVERITY_ERROR, f"Kodi has no info '{name}', so {keyword}[{name}] "
+                                f"{_unknown_block_shows(prefix, action)}", rule="xml.unknown-infolabel", subject=name)
+        for name, call in _map_infos(text):
+            if _unknown_info(name, self.info_names):
+                self._add_issue(node, SEVERITY_ERROR, f"Kodi has no info '{name}', so {call} maps an empty value",
                                 rule="xml.unknown-infolabel", subject=name)
-        for found in re.finditer(r"\$(?:ESC)?MAP\[", text):
-            args = extract_map_args(text[found.start():]) or []
-            name = args[1].strip() if len(args) > 1 else ""
-            if name and "$" not in name and not is_known_info(name, self.info_names):
-                self._add_issue(node, SEVERITY_ERROR, f"Kodi has no info '{name}', so {found.group(0)}{','.join(args)}] "
-                                f"maps an empty value", rule="xml.unknown-infolabel", subject=name)
 
     def _validate_info_tag(self, node):
         """Report an <info> or <info2> naming an info Kodi does not know, which reads as nothing."""
@@ -509,7 +522,7 @@ class XmlInterpreter:
         parent = node.getparent()
         if parent is None or parent.get("type") not in _SINGLE_INFO_CONTROLS:
             name = name.split(",")[0].strip()
-        if self.info_names and name and "$" not in name and not is_known_info(name, self.info_names):
+        if self.info_names and _unknown_info(name, self.info_names):
             self._add_issue(node, SEVERITY_ERROR, f"Kodi has no info '{name}', so <{node.tag}> reads nothing; a label "
                             f"shows its <label> instead", rule="xml.unknown-infolabel", subject=name)
 
