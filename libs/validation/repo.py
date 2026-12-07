@@ -284,35 +284,52 @@ class ValidationRepo:
         header = contents[:first] if first != -1 else contents
         if not re.search(r'msgid ""\s+msgstr ""', header):
             self._add(rel, 1, "repo.po-header", f'{rel} is missing the msgid "" / msgstr "" header')
-        seen = {}
-        for number, line in enumerate(contents.splitlines(), 1):
-            found = re.match(r'\s*msgctxt\s+"#(\d+)"', line)
-            if found and found.group(1) in seen:
-                self._add(rel, number, "repo.po-duplicate-id", f"string id {found.group(1)} is defined twice (first on line "
-                                                               f"{seen[found.group(1)]})", found.group(1))
-            elif found:
-                seen[found.group(1)] = number
+        for number, string_id, first_line in _po_duplicates(contents):
+            self._add(rel, number, "repo.po-duplicate-id",
+                      f"string id {string_id} is defined twice (first on line {first_line})", string_id)
         if contents.startswith("\ufeff"):
             self._add(rel, 1, "repo.po-bom", f"{rel} starts with a BOM (byte order mark)")
             return
-        # kodi-addon-checker rewrites comment lines this way before handing the file to polib
-        cleaned = "".join(
-            "# " + line.replace("#", "").lstrip() if line.startswith("#") and line.replace("#", "").strip()
-            else "\n" if line.startswith("#") else line
-            for line in contents.splitlines(keepends=True))
-        try:
-            pofile(cleaned, encoding="utf-8")
-        except Exception as error:
-            found = re.search(r"\(line (?P<line>\d+)\)\s*:\s*(?P<detail>[\s\S]+?)\s*$", str(error))
-            bare = re.search(r"Syntax error[\s\S]+\(line (?P<line>\d+)\)\s*$", str(error))
-            if found:
-                line, reason = int(found.group("line")), found.group("detail")
-            elif bare:
-                line = int(bare.group("line"))
-                reason = _po_syntax_reason(cleaned, line)
-            else:
-                line, reason = 0, str(error)
+        fault = _po_parse_fault(contents)
+        if fault:
+            line, reason = fault
             self._add(rel, line, "repo.po-parse", f"{rel}: {reason}", reason)
+
+
+def _po_duplicates(contents):
+    """Yield (line, id, first line) per msgctxt string id already defined on an earlier line."""
+    seen = {}
+    for number, line in enumerate(contents.splitlines(), 1):
+        found = re.match(r'\s*msgctxt\s+"#(\d+)"', line)
+        if found and found.group(1) in seen:
+            yield number, found.group(1), seen[found.group(1)]
+        elif found:
+            seen[found.group(1)] = number
+
+
+def _clean_comments(contents):
+    """Clean comments to what kodi-addon-checker hands polib: one # each, empty ones blank."""
+    return "".join(
+        "# " + line.replace("#", "").lstrip() if line.startswith("#") and line.replace("#", "").strip()
+        else "\n" if line.startswith("#") else line
+        for line in contents.splitlines(keepends=True))
+
+
+def _po_parse_fault(contents):
+    """Line and reason kodi-addon-checker's polib parse fails with, or None if it parses."""
+    cleaned = _clean_comments(contents)
+    try:
+        pofile(cleaned, encoding="utf-8")
+    except Exception as error:
+        found = re.search(r"\(line (?P<line>\d+)\)\s*:\s*(?P<detail>[\s\S]+?)\s*$", str(error))
+        if found:
+            return int(found.group("line")), found.group("detail")
+        bare = re.search(r"Syntax error[\s\S]+\(line (?P<line>\d+)\)\s*$", str(error))
+        if bare:
+            line = int(bare.group("line"))
+            return line, _po_syntax_reason(cleaned, line)
+        return 0, str(error)
+    return None
 
 
 def _po_syntax_reason(text, number):
