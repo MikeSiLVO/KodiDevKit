@@ -80,6 +80,13 @@ logger = logging.getLogger(__name__)
 
 _LABEL_ENDING = {"$INFO", "$ESCINFO", "$VAR", "$ESCVAR", "$MAP", "$ESCMAP"}
 
+_URL_TARGETS = {
+    "xsp": ("this xsp filter", "empties the list",
+            ("xml.xsp-typed-text", "xml.xsp-untraced", "xml.xsp-unencoded")),
+    "plugin": ("this plugin URL", "reaches the add-on cut short",
+               ("xml.plugin-typed-text", "xml.plugin-untraced", "xml.plugin-unencoded")),
+}
+
 
 def _window_controls(scope):
     """Every <control> below the scope that the window owns, leaving out item layouts."""
@@ -551,22 +558,20 @@ class XmlInterpreter:
 
     def _add_url_issue(self, node, expression: str, keyword: str, kind: str, target: str, variable: str | None = None):
         """Add the error or warning for one runtime value in an xsp filter or a plugin URL."""
-        where = "this xsp filter" if target == "xsp" else "this plugin URL"
+        where, harm, (typed_rule, untraced_rule, unencoded_rule) = _URL_TARGETS[target]
         if variable:
             where = f"{where}, through {variable},"
-        harm = "empties the list" if target == "xsp" else "reaches the add-on cut short"
         escaped = keyword.startswith("$ESC")
         if kind == TYPED and not escaped:
             self._add_issue(node, SEVERITY_WARNING, f"Value {expression} in {where} is the text typed into an edit "
                             f"control, which no skin label can URL-encode, so typing 'Law & Order' {harm} and + "
                             f"turns into a space; only a helper add-on that encodes it as it is typed avoids that",
-                            rule="xml.xsp-typed-text" if target == "xsp" else "xml.plugin-typed-text",
-                            subject=expression)
+                            rule=typed_rule, subject=expression)
             return
         if kind == UNTRACED:
             self._add_issue(node, SEVERITY_WARNING, f"Value {expression} in {where} comes from outside the skin, so "
                             f"whether it is URL-encoded is unknown; if it is not, a value such as 'Law & Order' {harm}",
-                            rule="xml.xsp-untraced" if target == "xsp" else "xml.plugin-untraced", subject=expression)
+                            rule=untraced_rule, subject=expression)
             return
         if target == "xsp":
             note = f" ({keyword} only escapes quotes)" if escaped else ""
@@ -577,7 +582,7 @@ class XmlInterpreter:
         self._add_issue(node, SEVERITY_ERROR, f"Value {expression} in {where} is not URL-encoded{note}, so a value "
                         f"such as 'Law & Order' {harm}, as does one holding {also}, and + turns into a space; "
                         f"URL-encode it first, for example into a window property through a helper script",
-                        rule="xml.xsp-unencoded" if target == "xsp" else "xml.plugin-unencoded", subject=expression)
+                        rule=unencoded_rule, subject=expression)
 
     def _validate_brackets(self, node, text: str):
         """Validate bracket matching in a condition or action, and report an empty one."""
