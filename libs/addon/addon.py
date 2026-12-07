@@ -271,7 +271,7 @@ class Addon:
                 yield os.path.join(self.path, folder, xml_file)
 
     def bump_version(self, version) -> list[tuple[str, int, int]]:
-        """Bump the version in addon.xml and add a blank news entry, plus a changelog.txt one."""
+        """Bump the version in addon.xml with a blank news entry, and changelog.txt if present."""
         with open(self.xml_file, encoding="utf-8", newline="") as f:
             text = f.read()
         nl = "\r\n" if "\r\n" in text else "\n"
@@ -291,30 +291,13 @@ class Addon:
                 f.write(f"{version}{nl}- {nl}{nl}{changelog}")
             spots.append((self.changelog_path, 2, 3))
 
-        news = text.find("<news>")
-        if news >= 0:
-            start = news + len("<news>")
-            rest = text[start:]
-            if rest.startswith("</news>"):
-                entry = f"{version}{nl}- "
-            elif rest.startswith(nl):
-                entry = f"{nl}{version}{nl}- {nl}"
-            else:
-                entry = f"{version}{nl}- {nl}{nl}"
-        else:
-            meta = re.search(r'<extension\s+point="xbmc\.addon\.metadata"[^>]*>', text)
-            close = text.find("</extension>", meta.end()) if meta else -1
-            if meta is None or close < 0:
-                logger.warning("No xbmc.addon.metadata extension in %s for a news entry",
-                               self.xml_file)
-                self._write_text(self.xml_file, text)
-                return spots
-            start = text.rfind(nl, 0, close) + len(nl)
-            if text[start:close].strip():
-                start = close
-            children = re.findall(r"\n([ \t]+)<", text[meta.end():close])
-            indent = children[-1] if children else "\t\t"
-            entry = f"{indent}<news>{nl}{version}{nl}- {nl}{indent}</news>{nl}"
+        place = _news_entry(text, version, nl)
+        if place is None:
+            logger.warning("No xbmc.addon.metadata extension in %s for a news entry",
+                           self.xml_file)
+            self._write_text(self.xml_file, text)
+            return spots
+        start, entry = place
         text = text[:start] + entry + text[start:]
         dash = start + entry.index(f"{nl}- ") + len(nl)
         self._write_text(self.xml_file, text)
@@ -351,3 +334,26 @@ class Addon:
                 break
             parts.append(int(num))
         return tuple(parts) if parts else None
+
+
+def _news_entry(text, version, nl):
+    """Where the blank news entry goes and its text; None without a metadata extension."""
+    news = text.find("<news>")
+    if news >= 0:
+        start = news + len("<news>")
+        rest = text[start:]
+        if rest.startswith("</news>"):
+            return start, f"{version}{nl}- "
+        if rest.startswith(nl):
+            return start, f"{nl}{version}{nl}- {nl}"
+        return start, f"{version}{nl}- {nl}{nl}"
+    meta = re.search(r'<extension\s+point="xbmc\.addon\.metadata"[^>]*>', text)
+    close = text.find("</extension>", meta.end()) if meta else -1
+    if meta is None or close < 0:
+        return None
+    start = text.rfind(nl, 0, close) + len(nl)
+    if text[start:close].strip():
+        start = close
+    children = re.findall(r"\n([ \t]+)<", text[meta.end():close])
+    indent = children[-1] if children else "\t\t"
+    return start, f"{indent}<news>{nl}{version}{nl}- {nl}{indent}</news>{nl}"
