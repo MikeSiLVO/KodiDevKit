@@ -146,27 +146,11 @@ class ValidationFileCheck:
                            "severity": severity, "rule": rule, "subject": ""})
 
         files = shipped_files(self.addon.path)
-        by_folded = {}
         for rel, executable in files:
-            name = rel.rsplit("/", 1)[-1]
-            lower = name.lower()
-            by_folded.setdefault(rel.casefold(), []).append(rel)
-            if executable:
-                add(rel, "files.executable", f"Kodi repo: {name} is marked executable")
-            if not rel.isascii():
-                add(rel, "files.non-ascii-name", f"Kodi repo: {rel} has a non-ASCII name")
-            if lower.endswith(".py"):
-                add(rel, "files.python-script", f"Kodi repo: skins may not ship python scripts ({name})")
-            elif rel.lower().startswith("keymaps/") or _is_keymap(os.path.join(self.addon.path, rel)):
-                add(rel, "files.keymap", f"Kodi repo: skins may not ship keymaps ({name})")
-            if _LEFTOVER.search(name):
-                add(rel, "files.leftover", f"Kodi repo: {name} looks like a leftover, not a skin file")
-        for paths in by_folded.values():
-            if len(paths) > 1:
-                for rel in paths:
-                    others = ", ".join(p for p in paths if p != rel)
-                    add(rel, "files.case-clash", f"{rel} differs from {others} only by case; one overwrites the other on Windows "
-                             f"and macOS", SEVERITY_ERROR)
+            for rule, message in _file_faults(self.addon.path, rel, executable):
+                add(rel, rule, message)
+        for rel, message in _case_clashes([rel for rel, _ in files]):
+            add(rel, "files.case-clash", message, SEVERITY_ERROR)
         addon_xml = os.path.join(self.addon.path, "addon.xml")
         try:
             with open(addon_xml, encoding="utf-8", errors="replace") as f:
@@ -175,6 +159,32 @@ class ValidationFileCheck:
         except OSError:
             pass
         return issues
+
+
+def _file_faults(root, rel, executable):
+    """Yield the rule and message per Kodi repo rule a shipped skin file breaks."""
+    name = rel.rsplit("/", 1)[-1]
+    if executable:
+        yield "files.executable", f"Kodi repo: {name} is marked executable"
+    if not rel.isascii():
+        yield "files.non-ascii-name", f"Kodi repo: {rel} has a non-ASCII name"
+    if name.lower().endswith(".py"):
+        yield "files.python-script", f"Kodi repo: skins may not ship python scripts ({name})"
+    elif rel.lower().startswith("keymaps/") or _is_keymap(os.path.join(root, rel)):
+        yield "files.keymap", f"Kodi repo: skins may not ship keymaps ({name})"
+    if _LEFTOVER.search(name):
+        yield "files.leftover", f"Kodi repo: {name} looks like a leftover, not a skin file"
+
+
+def _case_clashes(rels):
+    """Yield the path and message per shipped path that differs from another only by case."""
+    by_folded = {}
+    for rel in rels:
+        by_folded.setdefault(rel.casefold(), []).append(rel)
+    for paths in by_folded.values():
+        for rel in paths if len(paths) > 1 else ():
+            others = ", ".join(p for p in paths if p != rel)
+            yield rel, f"{rel} differs from {others} only by case; one overwrites the other on Windows and macOS"
 
 
 def shipped_files(root):
