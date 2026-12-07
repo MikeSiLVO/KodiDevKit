@@ -80,6 +80,12 @@ def _font_rows(font_file: str, folder: str, resolver) -> List[Dict]:
     return [row for row in rows if row]
 
 
+def _font_uses(root, path: str) -> List[Dict]:
+    """Read each font and monofont use as {file, name, line}, skipping tags with children."""
+    return [{"file": path, "name": node.text or "", "line": node.sourceline}
+            for node in root.xpath(".//font | .//monofont") if not len(node)]
+
+
 class SkinResources:
     """Reads a skin's colors, fonts and media file list off disk."""
 
@@ -145,20 +151,10 @@ class SkinResources:
         font_refs = {}
         for folder in self.xml_folders:
             font_refs[folder] = []
-            if folder not in window_files:
-                continue
-            for xml_file in window_files[folder]:
+            for xml_file in window_files.get(folder, []):
                 path = os.path.join(self.skin_path, folder, xml_file)
                 root = get_root_from_file(path)
                 if root is None:
                     return None
-                for node in root.xpath(".//font | .//monofont"):
-                    if len(node):
-                        continue
-                    item = {
-                        "file": path,
-                        "name": node.text if node.text else "",
-                        "line": node.sourceline
-                    }
-                    font_refs[folder].append(item)
+                font_refs[folder].extend(_font_uses(root, path))
         return font_refs
