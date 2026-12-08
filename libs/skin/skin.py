@@ -91,6 +91,19 @@ def _param_use(node, attr, value, forward):
     return "attr", attr
 
 
+def _param_roles(include_node):
+    """Role of each $PARAM the include body uses; "multi" for one used in more than one way."""
+    roles: dict = {}
+    for pname, use in _param_uses(include_node):
+        role = use[:3]
+        existing = roles.get(pname)
+        if existing is None:
+            roles[pname] = role
+        elif existing != "multi" and existing != role:
+            roles[pname] = "multi"
+    return roles
+
+
 def _builtin_ids(window_elem):
     """Yield (id, description) per <control> with an id in a built-in window, zeros stripped."""
     for control_elem in window_elem.findall('control'):
@@ -191,22 +204,10 @@ class Skin(Addon):
     def _build_include_param_roles(self):
         """Build each include body's $PARAM roles: tag, attribute, forward to nested call, multi."""
         result = {}
-
-        def mark(roles, pname, new_role):
-            existing = roles.get(pname)
-            if existing is None:
-                roles[pname] = new_role
-            elif existing == "multi" or existing == new_role:
-                return
-            else:
-                roles[pname] = "multi"
-
         for folder, includes_for_folder in self.include_map.items():
             folder_result = {}
             for inc_name, (inc_node, _defaults, _file) in includes_for_folder.items():
-                roles: dict = {}
-                for pname, use in _param_uses(inc_node):
-                    mark(roles, pname, use[:3])
+                roles = _param_roles(inc_node)
                 if roles:
                     folder_result[inc_name] = roles
             if folder_result:
