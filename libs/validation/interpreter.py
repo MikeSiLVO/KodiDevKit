@@ -117,6 +117,18 @@ def _same_value(a, b) -> bool:
     return (a.text or "").strip() == (b.text or "").strip() and attrs(a) == attrs(b)
 
 
+def _leaf_copies(control):
+    """Leaf children Kodi reads once, grouped by tag in document order; posx and posy left out."""
+    copies = {}
+    for child in control:
+        if not isinstance(child.tag, str) or len(child) or child.tag.lower() in REPEATABLE_TAGS:
+            continue
+        # without its own posx/posy the control gains the default's left/top family
+        if child.tag not in ("posx", "posy"):
+            copies.setdefault(child.tag, []).append(child)
+    return copies
+
+
 def _url_faults(node, urls: UrlValues):
     """Yield issue args per unsafe URL value in the element's authored text, once per target."""
     reported = set()
@@ -465,14 +477,7 @@ class XmlInterpreter:
     def _report_default_repeats(self, control, control_type: str):
         """Report own tags that set what the control type's <default> supplies in every state."""
         settled = self.settled_defaults.get(control.get("type"))
-        copies = {}
-        for child in control:
-            if not isinstance(child.tag, str) or len(child) or child.tag.lower() in REPEATABLE_TAGS:
-                continue
-            # without its own posx/posy the control gains the default's left/top family
-            if child.tag not in ("posx", "posy"):
-                copies.setdefault(child.tag, []).append(child)
-        for tag, found in copies.items():
+        for tag, found in _leaf_copies(control).items():
             defaults = [c for c in found if (c.get("_kdk_inc_name") or "").startswith("default type=")]
             others = [c for c in found if c not in defaults]
             if not defaults or len(others) != 1 or others[0].get("_kdk_inc_name") is not None:
