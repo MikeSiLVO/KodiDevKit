@@ -263,15 +263,22 @@ def is_known_info(operand: str, names: dict) -> bool:
         category = "listitem" if parts[0] in names["listitem_aliases"] else parts[0]
         return parts[1] in categories.get(category, ())
     if len(parts) in (3, 4):
-        first, second, third = parts[:3]
-        if first == "system" and second == "platform":
-            return third in names["platforms"]
-        if first in names["players"] and second in ("position", "offset"):
-            return third in names["players"][first]
-        if first == "container" and (second == "listitem" or second in names["listitem_aliases"]):
-            return third in categories["listitem"]
-        if first == "control":
-            return second in categories["control"]
+        return _known_nested(parts, names)
+    return False
+
+
+def _known_nested(parts: list[str], names: dict) -> bool:
+    """Whether Kodi knows a three- or four-part info by its first three parts."""
+    first, second, third = parts[:3]
+    categories = names["categories"]
+    if first == "system" and second == "platform":
+        return third in names["platforms"]
+    if first in names["players"] and second in ("position", "offset"):
+        return third in names["players"][first]
+    if first == "container" and (second == "listitem" or second in names["listitem_aliases"]):
+        return third in categories["listitem"]
+    if first == "control":
+        return second in categories["control"]
     return False
 
 
@@ -300,17 +307,20 @@ def unknown_info_arguments(condition: str, names: dict) -> list[tuple[str, str]]
         if len(parts) != 2 or parts[1][0] not in names["categories"].get(parts[0][0], ()):
             continue
         (category, _), (test, params) = parts
-        args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in split_top_level_commas(params)]
-        if category == "string":
-            read = args[:1] if test == "isempty" or len(args) == 2 else []
-        elif category == "integer" and test != "valueof":
-            # a leading number is the value itself, anything else names an info
-            read = [a for a in args[:2] if not re.match(r"-?\d", a)]
-        else:
-            continue
-        found += [(op.split("(", 1)[0].strip(), a) for a in read
+        found += [(op.split("(", 1)[0].strip(), a) for a in _info_arguments(category, test, params)
                   if a and "$" not in a and not is_known_info(a, names)]
     return found
+
+
+def _info_arguments(category: str, test: str, params: str) -> list[str]:
+    """Arguments a String or Integer test reads as infos, quotes stripped; none for other tests."""
+    args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in split_top_level_commas(params)]
+    if category == "string":
+        return args[:1] if test == "isempty" or len(args) == 2 else []
+    if category == "integer" and test != "valueof":
+        # a leading number is the value itself, anything else names an info
+        return [a for a in args[:2] if not re.match(r"-?\d", a)]
+    return []
 
 
 def _param_count(params: str) -> int:
