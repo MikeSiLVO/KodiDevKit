@@ -194,7 +194,7 @@ _REFERENCE_RULES = {
 
 
 def shadowed_issues(addon, folder, kinds):
-    """Issues for the definitions of those kinds Kodi drops: later duplicates, bodiless includes."""
+    """Issues for the definitions Kodi drops: later duplicates, bodiless includes."""
     issues = []
     optional = getattr(addon, "conditional_files", {}).get(folder, set())
     for entry in getattr(addon, "shadowed_defs", {}).get(folder, []):
@@ -204,17 +204,23 @@ def shadowed_issues(addon, folder, kinds):
         if kind == "include without definition":
             message = f"Include '{name}' has <param> but no <definition>, so Kodi ignores it"
         else:
-            kept = _kept_location(addon, folder, kind, name)
-            # a conditional or generated file overriding another is deliberate, not a duplicate
-            sources = [entry["file"]] + ([kept[0]] if kept else [])
-            if any(p in optional or _GENERATED_INCLUDE_FILE.match(os.path.basename(p))
-                   for p in sources):
+            message = _duplicate_message(addon, folder, entry, optional)
+            if message is None:
                 continue
-            where = f" ({os.path.basename(kept[0])}:{kept[1]})" if kept else ""
-            message = f"Duplicate {kind} '{name}': Kodi uses the first definition{where}"
         issues.append(create_issue(message, file=entry["file"], line=entry["line"], type=kind, name=name,
                                    severity="error", rule=_SHADOWED_RULES[kind], subject=name))
     return issues
+
+
+def _duplicate_message(addon, folder, entry, optional):
+    """Message for a dropped duplicate; None when either file is conditional or generated."""
+    kind, name = entry["kind"], entry["name"]
+    kept = _kept_location(addon, folder, kind, name)
+    sources = [entry["file"]] + ([kept[0]] if kept else [])
+    if any(p in optional or _GENERATED_INCLUDE_FILE.match(os.path.basename(p)) for p in sources):
+        return None
+    where = f" ({os.path.basename(kept[0])}:{kept[1]})" if kept else ""
+    return f"Duplicate {kind} '{name}': Kodi uses the first definition{where}"
 
 
 def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=None):
