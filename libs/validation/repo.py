@@ -202,6 +202,14 @@ class ValidationRepo:
 
     def _check_skin_artwork(self, root):
         """Check the screenshot count and that icon and fanart sit in resources, for reviewers."""
+        self._check_screenshots(root)
+        for kind, fallback in (("icon", "icon.png"), ("fanart", "fanart.jpg")):
+            for rel, line, image in self._placed_assets(root, kind, fallback):
+                if image and not posixpath.normpath(image.replace("\\", "/")).startswith("resources/"):
+                    self._add(rel, line, "repo.asset-location", f"{image} should be in the resources folder", kind)
+
+    def _check_screenshots(self, root):
+        """Check a skin lists at least one screenshot and no more than the repo allows."""
         screenshots = root.findall("extension/assets/screenshot")
         if not screenshots:
             assets = root.find("extension/assets")
@@ -211,17 +219,15 @@ class ValidationRepo:
             self._add("addon.xml", screenshots[MAX_SCREENSHOTS].sourceline, "repo.too-many-screenshots",
                       f"<assets> lists {len(screenshots)} screenshots, over the {MAX_SCREENSHOTS} a skin "
                       f"submission may have", "screenshot")
-        for kind, fallback in (("icon", "icon.png"), ("fanart", "fanart.jpg")):
-            nodes = root.findall(f"extension/assets/{kind}")
-            if nodes:
-                placed = [("addon.xml", node.sourceline, (node.text or "").strip()) for node in nodes]
-            elif os.path.isfile(os.path.join(self.addon.path, fallback)):
-                placed = [(fallback, 0, fallback)]
-            else:
-                placed = []
-            for rel, line, image in placed:
-                if image and not posixpath.normpath(image.replace("\\", "/")).startswith("resources/"):
-                    self._add(rel, line, "repo.asset-location", f"{image} should be in the resources folder", kind)
+
+    def _placed_assets(self, root, kind, fallback):
+        """File, line and path per declared asset, else the addon folder's default if present."""
+        nodes = root.findall(f"extension/assets/{kind}")
+        if nodes:
+            return [("addon.xml", node.sourceline, (node.text or "").strip()) for node in nodes]
+        if os.path.isfile(os.path.join(self.addon.path, fallback)):
+            return [(fallback, 0, fallback)]
+        return []
 
     def _check_languages(self):
         """Check language folder names, en_gb (under language/ for a skin) and each strings.po."""
