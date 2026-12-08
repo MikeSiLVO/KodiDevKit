@@ -18,15 +18,7 @@ _STRING_ID = re.compile(r'msgctxt "#(\d+)')
 
 def strings_po_faults(addon_path, progress=None):
     """Yield (path, line, id, problem, effect) per broken string or header in every strings.po."""
-    files = []
-    for base in ("language", os.path.join("resources", "language")):
-        base_path = os.path.join(addon_path, base)
-        if not os.path.isdir(base_path):
-            continue
-        for folder in sorted(os.listdir(base_path)):
-            path = os.path.join(base_path, folder, "strings.po")
-            if folder.lower().startswith("resource.language.") and os.path.isfile(path):
-                files.append((folder, path))
+    files = _po_files(addon_path)
     for count, (folder, path) in enumerate(files, 1):
         if progress:
             progress(count, len(files))
@@ -39,13 +31,25 @@ def strings_po_faults(addon_path, progress=None):
             yield (path,) + fault
 
 
+def _po_files(addon_path):
+    """Language folder and path of each strings.po, under language/ then resources/language/."""
+    files = []
+    for base in ("language", os.path.join("resources", "language")):
+        base_path = os.path.join(addon_path, base)
+        if not os.path.isdir(base_path):
+            continue
+        for folder in sorted(os.listdir(base_path)):
+            path = os.path.join(base_path, folder, "strings.po")
+            if folder.lower().startswith("resource.language.") and os.path.isfile(path):
+                files.append((folder, path))
+    return files
+
+
 def _string_fault(value):
     """What breaks a quoted string line: "unclosed", "text" or "spaces" after the quote, or None."""
     i = 0
     while True:
-        i += 1
-        while i < len(value) and value[i] != '"':
-            i += 2 if value[i] == "\\" else 1
+        i = _closing_quote(value, i + 1)
         if i >= len(value):
             return "unclosed"
         rest = value[i + 1:]
@@ -56,6 +60,14 @@ def _string_fault(value):
         if following[0] != '"':
             return "text"
         i = len(value) - len(following)
+
+
+def _closing_quote(value, start):
+    """Index of the next unescaped quote; the length or past it when there is none."""
+    i = start
+    while i < len(value) and value[i] != '"':
+        i += 2 if value[i] == "\\" else 1
+    return i
 
 
 def _entries(text):
