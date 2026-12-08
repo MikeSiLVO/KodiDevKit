@@ -91,6 +91,21 @@ def _param_use(node, attr, value, forward):
     return "attr", attr
 
 
+def _builtin_ids(window_elem):
+    """Yield (id, description) per <control> with an id in a built-in window, zeros stripped."""
+    for control_elem in window_elem.findall('control'):
+        control_id = control_elem.get('id')
+        description = control_elem.get('description', '')
+        if control_id:
+            yield normalize_control_id(control_id), description
+
+
+def _builtin_range(range_elem):
+    """The (from, to) ids of a built-in window's runtime id <range>, to None when open-ended."""
+    upper = range_elem.get('to')
+    return int(range_elem.get('from', 0)), int(upper) if upper else None
+
+
 class Skin(Addon):
     """A Kodi skin: includes, colors, fonts, and resolved windows."""
 
@@ -320,18 +335,9 @@ class Skin(Addon):
                 if window_xml:
                     filename_to_window[window_xml.lower()] = window_name
 
-                for control_elem in window_elem.findall('control'):
-                    control_id = control_elem.get('id')
-                    description = control_elem.get('description', '')
-
-                    if control_id:
-                        control_id = normalize_control_id(control_id)
-                        builtin_controls[window_name][control_id] = description
-
+                builtin_controls[window_name].update(_builtin_ids(window_elem))
                 for range_elem in window_elem.findall('range'):
-                    upper = range_elem.get('to')
-                    builtin_ranges.setdefault(window_name, []).append(
-                        (int(range_elem.get('from', 0)), int(upper) if upper else None))
+                    builtin_ranges.setdefault(window_name, []).append(_builtin_range(range_elem))
 
             logger.info("Loaded built-in controls for %d windows", len(builtin_controls))
             return builtin_controls, builtin_ranges, filename_to_window
