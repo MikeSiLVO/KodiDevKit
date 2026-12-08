@@ -230,7 +230,6 @@ def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=No
             contexts = get_all_parameter_contexts(addon, folder)
         return [resolve_param_in_name(raw, context, cache) for context in contexts]
 
-    label = kind.capitalize()
     known = {d["name"] for d in definitions} | set(defined)
     referenced = set()
     issues = []
@@ -244,14 +243,25 @@ def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=No
         referenced.add(name)
         if name in known or any(n in known for n in resolved):
             continue
-        message = f"{label} not defined: {raw}"
-        if resolved:
-            message += (
-                f" -> Note: {label} contains $PARAM but doesn't resolve to any defined {kind} "
-                f"in any usage context. Check {kind} definitions and parameter names.")
-        issues.append(create_issue(message, file=ref["file"], line=ref["line"], name=name, type=kind,
-                                   severity="error", rule=_REFERENCE_RULES[kind][0], subject=raw))
+        issues.append(_undefined_issue(ref, kind, raw, resolved))
+    return issues + _unused_issues(kind, definitions, referenced, skip)
 
+
+def _undefined_issue(ref, kind, raw, resolved):
+    """Error row for a reference to an undefined name; a note when its $PARAM has call contexts."""
+    label = kind.capitalize()
+    message = f"{label} not defined: {raw}"
+    if resolved:
+        message += (
+            f" -> Note: {label} contains $PARAM but doesn't resolve to any defined {kind} "
+            f"in any usage context. Check {kind} definitions and parameter names.")
+    return create_issue(message, file=ref["file"], line=ref["line"], name=ref["name"], type=kind,
+                        severity="error", rule=_REFERENCE_RULES[kind][0], subject=raw)
+
+
+def _unused_issues(kind, definitions, referenced, skip):
+    """Error rows for the definitions no reference reached, skipped names left out."""
+    issues = []
     for definition in definitions:
         name = definition["name"]
         if name in referenced or (skip and skip(name)):
