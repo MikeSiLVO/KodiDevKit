@@ -468,25 +468,23 @@ def file_needs_expansion(path, max_bytes=FILE_PREVIEW_SIZE):
 
 
 def tree_needs_expansion(root):
-    """True when a parsed tree holds an include or a dynamic value, so it may need resolving."""
+    """True when a parsed tree holds an include or a dynamic value."""
     if root is None:
         return False
 
     if root.find('.//include') is not None:
         return True
 
-    dynamic_patterns = ('$param', '$var', '$constant', '$exp')
-
     for elem in root.iter():
-        if elem.text:
-            text_lower = elem.text.casefold()
-            if any(pattern in text_lower for pattern in dynamic_patterns):
-                return True
-
-        for attr_value in elem.attrib.values():
-            if attr_value:
-                value_lower = attr_value.casefold()
-                if any(pattern in value_lower for pattern in dynamic_patterns):
-                    return True
+        if _has_dynamic(elem.text) or any(_has_dynamic(value) for value in elem.attrib.values()):
+            return True
 
     return False
+
+
+def _has_dynamic(text):
+    """True when a string holds a dynamic value's marker, in any letter case."""
+    if not text:
+        return False
+    folded = text.casefold()
+    return any(pattern in folded for pattern in ('$param', '$var', '$constant', '$exp'))
