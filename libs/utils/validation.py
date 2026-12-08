@@ -90,17 +90,18 @@ class CallContexts:
             addon.index_builder.build_include_usages()
         self.usages = addon.include_usages.get(folder, {})
         self._includes = getattr(addon, "include_map", {}).get(folder, {})
-        self.contexts = self._fill()
+        self.contexts = {}
+        self._fill()
 
     def for_include(self, name):
         """Param sets the include is called with, its defaults applied; empty when never called."""
         return list(self.contexts.get(name, {}).values())
 
-    def _add(self, contexts, name, params):
+    def _add(self, name, params):
         """Add the param set a call gives the include, its defaults under it; True when new."""
         filled = {**self._includes[name][1], **params} if name in self._includes else dict(params)
         key = frozenset(filled.items())
-        bucket = contexts.setdefault(name, {})
+        bucket = self.contexts.setdefault(name, {})
         if key in bucket:
             return False
         bucket[key] = filled
@@ -108,32 +109,38 @@ class CallContexts:
 
     def _fill(self):
         """Fill each include's param sets from its calls, outer sets filling forwards and names."""
-        contexts = {}
-        inner = []
-        for raw, usages in self.usages.items():
-            for usage in usages:
-                if usage.get("enclosing"):
-                    inner.append((raw, usage))
-                else:
-                    # no param is defined outside an include; every $PARAM there is empty
-                    self._add(contexts, resolve_param_in_name(raw), usage["params"])
+        self._add_outer_calls()
+        inner = [(raw, usage) for raw, usages in self.usages.items() for usage in usages
+                 if usage.get("enclosing")]
         read = [0] * len(inner)
         for _ in range(_FILL_PASSES):
             added = False
             for i, (raw, usage) in enumerate(inner):
                 # only the param sets the outer include gained since the last pass are new here
-                gained = list(contexts.get(usage["enclosing"], {}).values())[read[i]:]
+                gained = list(self.contexts.get(usage["enclosing"], {}).values())[read[i]:]
                 read[i] += len(gained)
-                for outer in gained:
-                    added |= self._add(contexts, resolve_param_in_name(raw, outer),
-                                       _forwarded(usage["params"], outer))
+                added |= self._add_forwarded(raw, usage["params"], gained)
             if not added:
                 break
         # a call in an include nothing calls still names what it would pass
         for raw, usage in inner:
-            if not contexts.get(usage["enclosing"]):
-                self._add(contexts, raw, usage["params"])
-        return contexts
+            if not self.contexts.get(usage["enclosing"]):
+                self._add(raw, usage["params"])
+
+    def _add_outer_calls(self):
+        """Add the param set of each call that sits outside any include."""
+        for raw, usages in self.usages.items():
+            for usage in usages:
+                if not usage.get("enclosing"):
+                    # no param is defined outside an include; every $PARAM there is empty
+                    self._add(resolve_param_in_name(raw), usage["params"])
+
+    def _add_forwarded(self, raw, params, outers):
+        """Add the param set a call in an include passes per outer set; True when any is new."""
+        added = False
+        for outer in outers:
+            added |= self._add(resolve_param_in_name(raw, outer), _forwarded(params, outer))
+        return added
 
 
 def get_all_parameter_contexts(addon, folder):
