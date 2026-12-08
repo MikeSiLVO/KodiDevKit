@@ -124,16 +124,9 @@ def extract_variable_name(text: str) -> str | None:
 def resolve_params_in_text(text: str, params: Optional[dict[str, str]] = None, *,
                            escape: bool = False) -> tuple[str, str]:
     """Resolve $PARAM references, with a status saying how much resolved."""
-    # escape only text that is re-parsed as XML
     if not text or not isinstance(text, str) or "$" not in text:
         return text, "NO_PARAMS"
-    if not params:
-        if PARAM_PATTERN.search(text):
-            if PARAM_PATTERN.fullmatch(text):
-                return text, "SINGLE_UNDEFINED"
-            return text, "PARTIAL_RESOLVED"
-        return text, "NO_PARAMS"
-
+    values = params or {}
     total_params = 0
     undefined_params = 0
 
@@ -141,24 +134,26 @@ def resolve_params_in_text(text: str, params: Optional[dict[str, str]] = None, *
         nonlocal total_params, undefined_params
         total_params += 1
         key = m.group("name")
-        val = params.get(key)
+        val = values.get(key)
         if val is not None:
+            # escape only text that is re-parsed as XML
             return xml_escape(val) if escape else val
         undefined_params += 1
         return m.group(0)
 
     result = PARAM_PATTERN.sub(_sub, text)
+    return result, _param_status(text, total_params, undefined_params)
 
-    if total_params == 0:
-        status = "NO_PARAMS"
-    elif undefined_params == 0:
-        status = "ALL_RESOLVED"
-    elif undefined_params == 1 and PARAM_PATTERN.fullmatch(text):
-        status = "SINGLE_UNDEFINED"
-    else:
-        status = "PARTIAL_RESOLVED"
 
-    return result, status
+def _param_status(text, total, undefined):
+    """Status for the text from its $PARAM count and how many of them stayed unresolved."""
+    if total == 0:
+        return "NO_PARAMS"
+    if undefined == 0:
+        return "ALL_RESOLVED"
+    if undefined == 1 and PARAM_PATTERN.fullmatch(text):
+        return "SINGLE_UNDEFINED"
+    return "PARTIAL_RESOLVED"
 
 
 def is_dynamic_expression(text: str, *, prefixes: Optional[tuple[str, ...]] = None) -> bool:
