@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 _LEFTOVER = re.compile(r"(?i)(\.(bak|orig|tmp|old|swp|psd|xcf)$|~$|^(thumbs\.db|\.ds_store|desktop\.ini)$"
                        r"| - (copy|kopie)\b)")
+_LINE_ENDINGS = {"\r\n": "Windows line endings (CRLF)", "\r": "Mac line endings (CR)"}
 
 
 class ValidationFileCheck:
@@ -34,50 +35,7 @@ class ValidationFileCheck:
 
         if progress_callback:
             progress_callback("Finding text files...")
-        # the build zip leaves dot files and the report out
-        files = [rel for rel, _executable in shipped_files(self.addon.path)
-                 if rel != REPORT_NAME and not any(part.startswith(".") for part in rel.split("/"))]
-        report = stage_progress(progress_callback, "Checking line endings and BOMs")
-        result = []
-        for count, rel in enumerate(files, 1):
-            if report:
-                report(count, len(files))
-            path = os.path.normpath(os.path.join(self.addon.path, rel))
-            eol = line_ending(path)
-            if eol is not None:
-                result.append((path, eol))
-
-        for path, _eol in result:
-            if check_bom(path):
-                issues.append({
-                    "message": "File starts with a UTF-8 BOM, which Kodi repo review rejects; save it without one",
-                    "file": path,
-                    "line": 1,
-                    "severity": SEVERITY_ERROR,
-                    "rule": "files.bom",
-                    "subject": "",
-                })
-
-        for path, eol in result:
-            if eol == '\r\n':
-                issues.append({
-                    "message": "Windows line endings (CRLF), which Kodi repo review rejects; save the file with LF",
-                    "file": path,
-                    "line": 0,
-                    "severity": SEVERITY_ERROR,
-                    "rule": "files.line-endings",
-                    "subject": "",
-                })
-            elif eol == '\r':
-                issues.append({
-                    "message": "Mac line endings (CR), which Kodi repo review rejects; save the file with LF",
-                    "file": path,
-                    "line": 0,
-                    "severity": SEVERITY_ERROR,
-                    "rule": "files.line-endings",
-                    "subject": "",
-                })
-
+        issues.extend(self._encoding_issues(stage_progress(progress_callback, "Checking line endings and BOMs")))
         issues.extend(self._sixteen_bit_pngs(stage_progress(progress_callback, "Checking PNG bit depth")))
         if progress_callback:
             progress_callback("Checking file names and types...")
@@ -87,6 +45,28 @@ class ValidationFileCheck:
         if progress_callback:
             progress_callback(f"Complete: {len(issues)} file encoding issues found")
 
+        return issues
+
+    def _encoding_issues(self, progress=None):
+        """BOM rows, then line-ending rows, for the text files the build zip ships."""
+        # the build zip leaves dot files and the report out
+        files = [rel for rel, _executable in shipped_files(self.addon.path)
+                 if rel != REPORT_NAME and not any(part.startswith(".") for part in rel.split("/"))]
+        result = []
+        for count, rel in enumerate(files, 1):
+            if progress:
+                progress(count, len(files))
+            path = os.path.normpath(os.path.join(self.addon.path, rel))
+            eol = line_ending(path)
+            if eol is not None:
+                result.append((path, eol))
+
+        issues = [{"message": "File starts with a UTF-8 BOM, which Kodi repo review rejects; save it without one",
+                   "file": path, "line": 1, "severity": SEVERITY_ERROR, "rule": "files.bom", "subject": ""}
+                  for path, _eol in result if check_bom(path)]
+        issues += [{"message": f"{_LINE_ENDINGS[eol]}, which Kodi repo review rejects; save the file with LF",
+                    "file": path, "line": 0, "severity": SEVERITY_ERROR, "rule": "files.line-endings", "subject": ""}
+                   for path, eol in result if eol in _LINE_ENDINGS]
         return issues
 
 
