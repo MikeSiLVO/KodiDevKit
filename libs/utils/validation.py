@@ -434,20 +434,25 @@ def find_font_line_in_include(inc, font_name):
     try:
         with open(path, encoding="utf8", errors="ignore") as f:
             lines = list(f)
-
         start = max(int(inc.get("line") or 1) - 1, 0)
-        pat = _get_font_name_pattern(font_name)
-
-        for i in range(start, len(lines)):
-            if pat.search(lines[i]):
-                j = i
-                while j >= 0 and "<font" not in lines[j].lower():
-                    j -= 1
-                return (j if j >= 0 else i) + 1
+        found = _font_block_line(lines, start, _get_font_name_pattern(font_name))
+        if found is not None:
+            return found
     except Exception:
         pass
 
     return int(inc.get("line") or 1)
+
+
+def _font_block_line(lines, start, pattern):
+    """Line of the <font> opening above the first matching line, else of that line; None if none."""
+    for i in range(start, len(lines)):
+        if pattern.search(lines[i]):
+            j = i
+            while j >= 0 and "<font" not in lines[j].lower():
+                j -= 1
+            return (j if j >= 0 else i) + 1
+    return None
 
 
 def is_runtime_placeholder(text):
