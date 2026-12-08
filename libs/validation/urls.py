@@ -207,15 +207,9 @@ class UrlValues:
         info = body.split(",")[0].strip()
         if "$" in info:
             return SAFE
-        found = _PROPERTY.search(info)
-        if found:
-            return self._stored_kind("property:" + found.group(1).strip().casefold(), seen)
-        found = _SKIN_STRING.search(info)
-        if found:
-            return self._stored_kind("skin:" + found.group(1).strip().casefold(), seen)
-        found = _ITEM_PROPERTY.search(info)
-        if found and f"item:{found.group(1)}:{found.group(2).strip().casefold()}" in self.sources:
-            return self._stored_kind(f"item:{found.group(1)}:{found.group(2).strip().casefold()}", seen)
+        key = self._stored_key(info)
+        if key:
+            return self._stored_kind(key, seen)
         found = re.search(r"\.property\((.+)\)$", info, re.IGNORECASE)
         if found:
             return SAFE if _plain(found.group(1)) else UNTRACED
@@ -225,6 +219,19 @@ class UrlValues:
         if found and self._encoder_list(found.group(1)):
             return SAFE
         return SAFE if _plain(info.rsplit(".", 1)[-1]) else RAW
+
+    def _stored_key(self, info):
+        """Source key of an info: property, skin string or static item property; else None."""
+        found = _PROPERTY.search(info)
+        if found:
+            return "property:" + found.group(1).strip().casefold()
+        found = _SKIN_STRING.search(info)
+        if found:
+            return "skin:" + found.group(1).strip().casefold()
+        found = _ITEM_PROPERTY.search(info)
+        if found and f"item:{found.group(1)}:{found.group(2).strip().casefold()}" in self.sources:
+            return f"item:{found.group(1)}:{found.group(2).strip().casefold()}"
+        return None
 
     def _encoder_list(self, control_id):
         """True when lists with the id exist and the encoder fills each one."""
