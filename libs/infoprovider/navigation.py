@@ -8,6 +8,7 @@ import logging
 from lxml import etree as ET
 
 from ..utils.validation import find_font_line_in_include, resolve_include_content
+from ..utils.xml import PARSER
 from ..validation.include import resolve_include_file
 from .checker import CheckerMixin
 
@@ -23,7 +24,7 @@ class NavigationMixin(CheckerMixin):
     addon: Any
 
     def go_to_tag(self, keyword, folder, kinds=None):
-        """Get "path:line" of the named definition, label or file, of the given types or any."""
+        """The "path:line" to go to for a named definition, label or file, of given types or any."""
         if not self.addon or not keyword:
             return False
         kw = str(keyword).strip()
@@ -66,7 +67,7 @@ class NavigationMixin(CheckerMixin):
                 if not content:
                     continue
                 try:
-                    root = ET.fromstring(f"<root>{content}</root>")
+                    root = ET.fromstring(f"<root>{content}</root>", PARSER)
                     for n in root.findall(".//font/name"):
                         if (n.text or "").strip() == kw:
                             line = find_font_line_in_include(inc, kw)

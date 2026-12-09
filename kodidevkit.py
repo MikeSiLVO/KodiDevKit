@@ -34,7 +34,7 @@ from .libs.utils.infobool import (  # noqa: E402
 )
 from .libs.utils.expressions import (  # noqa: E402
     extract_expression_at_offset, flatten_expressions, split_top_level_commas)
-from .libs.utils.xml import get_root_from_file  # noqa: E402
+from .libs.utils.xml import PARSER, get_root_from_file  # noqa: E402
 from .libs.utils.validation import (  # noqa: E402
     CallContexts, is_runtime_placeholder, resolve_param_in_name)
 from .libs.sublime.view import jump_to_label_declaration  # noqa: E402
@@ -1662,7 +1662,7 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     @staticmethod
     def _render_definition(content_elem, view, folder):
-        """Resolve a definition body and syntax-highlight it, plain values verbatim."""
+        """Render a definition body resolved and syntax-highlighted, plain values verbatim."""
         resolve_xml = getattr(INFOS, "resolve_xml", None)
 
         # an element for includes, variables and defaults, XML text for fonts, else a value
@@ -1674,7 +1674,7 @@ class KodiDevKit(sublime_plugin.EventListener):
                 return None
             if text.startswith("<"):
                 try:
-                    root = ET.fromstring(text)
+                    root = ET.fromstring(text, PARSER)
                 except ET.XMLSyntaxError:
                     root = None
             else:

@@ -14,6 +14,7 @@ from .libs.utils.files import check_paths
 from .libs.addon.translations import get_po_file
 from .libs.utils.decorators import run_async
 from .libs.utils.expressions import split_top_level_commas
+from .libs.utils.xml import PARSER
 from .libs.kodi.jsonrpc import kodi
 
 APP_NAME = "Kodi"
@@ -152,7 +153,7 @@ class KodidevkitGoToOnlineHelpCommand(sublime_plugin.TextCommand):
         line = self.view.line(region)
         line_contents = self.view.substr(line)
         try:
-            root = ET.fromstring(line_contents + "</control>")
+            root = ET.fromstring(line_contents + "</control>", PARSER)
             control_type = root.attrib["type"]
             self.go_to_help(control_type)
         except Exception:
