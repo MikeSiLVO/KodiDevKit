@@ -178,41 +178,24 @@ class CheckerMixin:
 
         return result
 
-    def resolve_xml(self, path_or_root, *, folder=None, strict=False):
-        """Resolve a skin's tree or file on a copy; on failure None or the input, or raise."""
+    def resolve_xml(self, root, *, folder=None):
+        """Resolve a copy of the tree; the input itself if no skin or xml folder, or on failure."""
         from ..skin.skin import Skin
-
-        if hasattr(path_or_root, "tag"):
-            root = path_or_root
-            src_path = None
-        else:
-            src_path = str(path_or_root)
-            root = get_root_from_file(src_path)
-            if root is None:
-                if strict:
-                    raise RuntimeError(f"XML parse failed: {src_path}")
-                return None
 
         sk = self.addon
         if not isinstance(sk, Skin):
             return root
-
-        f = folder
-        if not f and src_path:
-            f = sk.xml_folder_of(src_path) or None
-        if not f and sk.xml_folders:
-            f = sk.xml_folders[0]
-        if not f:
+        if not folder and sk.xml_folders:
+            folder = sk.xml_folders[0]
+        if not folder:
             return root
 
         try:
             # resolve() mutates in place
             resolved_root = copy.deepcopy(root)
-            sk.resolver.resolve(resolved_root, f)
+            sk.resolver.resolve(resolved_root, folder)
             return resolved_root
         except Exception:
-            if strict:
-                raise
             return root
 
     def get_check_listitems(self, check_type, progress_callback=None):

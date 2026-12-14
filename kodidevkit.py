@@ -1715,11 +1715,8 @@ class KodiDevKit(sublime_plugin.EventListener):
                     allow_code_wrap=True,
                 )
 
-        # resolve_xml resolves a copy, leaving root untouched
-        resolved = INFOS.resolve_xml(root, folder=folder)
-        if resolved is not None:
-            root = resolved
-            _strip_stamps(root)
+        root = INFOS.resolve_xml(root, folder=folder)
+        _strip_stamps(root)
 
         node_content = ET.tostring(root, encoding="unicode", pretty_print=True)
         if not node_content:
