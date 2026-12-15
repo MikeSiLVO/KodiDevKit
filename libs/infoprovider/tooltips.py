@@ -22,7 +22,26 @@ def _is_addon_string_id(label_id):
     return 30000 <= label_id <= 30999 or 32000 <= label_id <= 32999
 
 
-# InfoProvider lists this before CheckerMixin, so super() reaches the engine
+def _label_row(lang_folder, source, entry):
+    """HTML row of a string's text, untranslated if need be, after its language and origin."""
+    language = lang_folder.replace("resource.language.", "")
+    origin = f" <i>({source})</i>" if source else ""
+    return f"<b>{language}{origin}:</b> {entry.msgstr or entry.msgid}<br>"
+
+
+def _po_entry(po_path, label_id):
+    """Entry of the string id in a strings.po; None when it has none or cannot be read."""
+    from ..polib import polib
+
+    if not os.path.exists(po_path):
+        return None
+    try:
+        return polib.pofile(po_path).find("#" + label_id, by="msgctxt")
+    except Exception:
+        return None
+
+
+# super() reaches the engine only while InfoProvider lists this before CheckerMixin
 class TooltipMixin(CheckerMixin):
     """HTML for the editor's hover popups: labels, colors, images, positions."""
 
@@ -54,45 +73,41 @@ class TooltipMixin(CheckerMixin):
 
     def return_label(self, selection, addon_only=False):
         """HTML rows of every translation of the id, per language and source, or the add-on's."""
-        tooltips = ""
         if not selection.isdigit():
             return ""
-        seen_labels = set()
+        rows = []
         for po_file in self.get_po_files():
             hit = po_file.find("#" + selection, by="msgctxt")
-            if not hit:
-                continue
-            language = po_file.language.replace("resource.language.", "")
             fpath = str(getattr(po_file, "fpath", "") or "")
             in_addon = bool(self.addon and self.addon.path and fpath.startswith(self.addon.path))
-            if addon_only and not in_addon:
+            if not hit or (addon_only and not in_addon):
                 continue
-
-            source_label = ""
+            source = ""
             if in_addon:
-                source_label = f" <i>({self.addon.type})</i>"
+                source = self.addon.type
             elif "resource.language." in fpath:
-                source_label = " <i>(kodi)</i>"
-
-            label_key = (language, source_label, hit.msgstr if hit.msgstr else hit.msgid)
-            if label_key in seen_labels:
-                continue
-            seen_labels.add(label_key)
-
-            tooltips += "<b>%s%s:</b> %s<br>" % (
-                language,
-                source_label,
-                hit.msgstr if hit.msgstr else hit.msgid,
-            )
-        return tooltips
+                source = "kodi"
+            rows.append(_label_row(po_file.language, source, hit))
+        return "".join(dict.fromkeys(rows))
 
     def return_addon_label(self, addon_id, label_id):
         """HTML rows for an $ADDON[id label] string, from the addon alongside or under kodi_path."""
-        from ..polib import polib
-
         if not label_id.isdigit():
             return ""
+        addon_path = self._installed_addon_path(addon_id)
+        if not addon_path:
+            return f"<i>Addon not found: {addon_id}</i>"
 
+        rows = ""
+        for lang_folder in self.settings.get("language_folders", ["resource.language.en_gb"]):
+            po_path = os.path.join(addon_path, "resources", "language", lang_folder, "strings.po")
+            hit = _po_entry(po_path, label_id)
+            if hit:
+                rows += _label_row(lang_folder, addon_id, hit)
+        return rows or f"<i>Label {label_id} not found in {addon_id}</i>"
+
+    def _installed_addon_path(self, addon_id):
+        """Folder of an installed addon, beside the loaded one or under kodi_path, or None."""
         candidates = []
         if self.addon and self.addon.path:
             addons_dir = os.path.dirname(os.path.normpath(self.addon.path))
@@ -102,33 +117,7 @@ class TooltipMixin(CheckerMixin):
             portable = self.settings.get("portable_mode", False)
             sub = ("portable_data", "addons") if portable else ("addons",)
             candidates.append(os.path.join(kodi_path, *sub, addon_id))
-
-        addon_path = next((p for p in candidates if os.path.isdir(p)), None)
-        if not addon_path:
-            return f"<i>Addon not found: {addon_id}</i>"
-
-        lang_folders = self.settings.get("language_folders", ["resource.language.en_gb"])
-        tooltips = ""
-
-        for lang_folder in lang_folders:
-            po_path = os.path.join(addon_path, "resources", "language", lang_folder, "strings.po")
-            if not os.path.exists(po_path):
-                continue
-
-            try:
-                po_file = polib.pofile(po_path)
-                hit = po_file.find("#" + label_id, by="msgctxt")
-                if hit:
-                    language = lang_folder.replace("resource.language.", "")
-                    tooltips += "<b>%s <i>(%s)</i>:</b> %s<br>" % (
-                        language,
-                        addon_id,
-                        hit.msgstr if hit.msgstr else hit.msgid,
-                    )
-            except Exception:
-                pass
-
-        return tooltips if tooltips else f"<i>Label {label_id} not found in {addon_id}</i>"
+        return next((p for p in candidates if os.path.isdir(p)), None)
 
     def get_po_files(self):
         """Get the engine's PO files, with a live Kodi instance's ahead of them."""
