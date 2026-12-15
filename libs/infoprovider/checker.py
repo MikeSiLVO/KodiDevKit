@@ -535,6 +535,27 @@ def _invalid_tag_issue(control, child):
     }
 
 
+def template_maps(root):
+    """Attribute and child value maps per control type; splices the tree's includes in place."""
+    for include in root.xpath("//include[@name]"):
+        for node in root.xpath("//include[not(@*)]"):
+            if node.text == include.attrib.get("name"):
+                for child in list(include):
+                    node.getparent().append(copy.deepcopy(child))
+                node.getparent().remove(node)
+        root.remove(include)
+
+    attribs, values = {}, {}
+    for template in root:
+        ctype = template.attrib.get("type")
+        if not ctype:
+            continue
+        attribs[ctype] = {k: v for k, v in template.attrib.items() if k != "type"}
+        attribs[ctype].update((i.tag, i.attrib) for i in template.iterchildren())
+        values[ctype] = {i.tag: i.text for i in template.iterchildren()}
+    return attribs, values
+
+
 class ControlChecker:
     """Checker for one file's typed controls as written: types, child tags, values, attributes."""
 
