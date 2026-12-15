@@ -122,19 +122,7 @@ def _generate_html_template(skin_name, skin_path,
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     inc_hidden_js = "true" if hide_include_warnings else "false"
     inc_btn_active = "" if hide_include_warnings else " active"
-
-    total_errors = 0
-    total_warnings = 0
-    total_muted = 0
-    for issues in all_issues.values():
-        for issue in issues:
-            sev = issue.get("severity", "warning")
-            if issue.get("muted"):
-                total_muted += 1
-            elif sev == SEVERITY_ERROR:
-                total_errors += 1
-            elif sev == SEVERITY_WARNING:
-                total_warnings += 1
+    total_errors, total_warnings, total_muted = _severity_totals(all_issues)
 
     muted_button = ""
     if total_muted:
@@ -148,35 +136,8 @@ def _generate_html_template(skin_name, skin_path,
                 </div>""" if total_muted else "")
     muted_header = "\n                        <th>Muted</th>" if total_muted else ""
 
-    category_sections = []
-    category_count = 0
-    total_categories = len(categories)
-
-    sorted_categories = sorted(
-        [(cat, issues) for cat, issues in all_issues.items() if issues],
-        key=lambda x: -len(x[1])
-    )
-
-    for category, issues in sorted_categories:
-        category_count += 1
-        if progress_callback and category_count % 2 == 0:
-            progress_callback(f"Building category sections... ({category_count}/{total_categories})")
-        section = _generate_category_section(category, issues, server_port)
-        category_sections.append(section)
-
-    file_sections = []
-    file_count = 0
-    total_files = len(issues_by_file)
-
-    if progress_callback:
-        progress_callback(f"Building file sections... (0/{total_files})")
-
-    for file_path in sorted(issues_by_file.keys()):
-        file_count += 1
-        if progress_callback and (file_count % 3 == 0 or file_count == total_files):
-            progress_callback(f"Building file sections... ({file_count}/{total_files})")
-        section = _generate_file_section(file_path, issues_by_file[file_path], server_port)
-        file_sections.append(section)
+    category_sections = _category_sections(all_issues, server_port, progress_callback, len(categories))
+    file_sections = _file_sections(issues_by_file, server_port, progress_callback)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -511,6 +472,40 @@ def _generate_html_template(skin_name, skin_path,
 </html>"""
 
 
+def _severity_totals(all_issues):
+    """Error and warning counts of the unmuted issues, then the muted count."""
+    flat = [issue for issues in all_issues.values() for issue in issues]
+    counted = [issue for issue in flat if not issue.get("muted")]
+    errors = sum(1 for issue in counted if issue.get("severity", "warning") == SEVERITY_ERROR)
+    warnings = sum(1 for issue in counted if issue.get("severity", "warning") == SEVERITY_WARNING)
+    return errors, warnings, len(flat) - len(counted)
+
+
+def _category_sections(all_issues, server_port, progress_callback, total):
+    """Sections of the non-empty categories, largest first, with progress every second one."""
+    ordered = sorted([(cat, issues) for cat, issues in all_issues.items() if issues],
+                     key=lambda x: -len(x[1]))
+    sections = []
+    for count, (category, issues) in enumerate(ordered, 1):
+        if progress_callback and count % 2 == 0:
+            progress_callback(f"Building category sections... ({count}/{total})")
+        sections.append(_generate_category_section(category, issues, server_port))
+    return sections
+
+
+def _file_sections(issues_by_file, server_port, progress_callback):
+    """Sections of the files by path, with progress at the start, every third one and the last."""
+    total = len(issues_by_file)
+    if progress_callback:
+        progress_callback(f"Building file sections... (0/{total})")
+    sections = []
+    for count, file_path in enumerate(sorted(issues_by_file.keys()), 1):
+        if progress_callback and (count % 3 == 0 or count == total):
+            progress_callback(f"Building file sections... ({count}/{total})")
+        sections.append(_generate_file_section(file_path, issues_by_file[file_path], server_port))
+    return sections
+
+
 def _generate_severity_legend(with_muted=False):
     """Generate a severity level legend box, with a muted row when asked."""
     muted_row = ""
@@ -568,48 +563,9 @@ def _generate_category_summary_rows(all_issues, with_muted=False):
 
 
 def _generate_category_section(category, issues, server_port):
-    """Generate HTML section for a category of issues."""
+    """Generate HTML section for a category, its issues as table rows."""
     category_id = category.lower().replace(" ", "-")
-
-    issue_rows = []
-    for issue in issues:
-        file_path = issue.get("file", "Unknown")
-        line = issue.get("line", 0)
-        message = issue.get("message", "No message")
-        issue_type = issue.get("type", "")
-        severity = issue.get("severity", "warning")
-
-        has_valid_file = file_path and file_path != "Unknown" and os.path.isabs(file_path)
-
-        if has_valid_file:
-            localhost_url = _open_url(server_port, file_path, line)
-            try:
-                file_url = Path(file_path).as_uri()
-                file_link_html = f'<small style="margin-left: 8px;"><a href="{file_url}" class="alt-link" title="Open file: {html.escape(file_path)}">[file]</a></small>'
-            except (ValueError, OSError):
-                file_link_html = ""
-
-            file_display = f'<a href="{localhost_url}" class="file-link" target="_blank" title="Open in Sublime Text at line {line}: {html.escape(file_path)}">{html.escape(os.path.basename(file_path))}</a>{file_link_html}'
-        else:
-            file_display = html.escape(file_path) if file_path else "N/A"
-
-        source_html = _include_source_link(issue, server_port) if has_valid_file else ""
-
-        sev_class = f"severity-{severity}"
-        inc_class = " from-include" if issue.get("include_name") and severity != SEVERITY_ERROR else ""
-        subtype = _rule_pill(issue)
-        subtype_html = f'<span class="subtype-tag">{html.escape(subtype)}</span>' if subtype else ""
-        muted_class, muted_tag, note_html = _muted_parts(issue)
-        subtype_html += muted_tag
-        type_html = f"<code>{html.escape(issue_type)}</code>" if issue_type else ""
-        issue_rows.append(f"""
-                    <tr class="{sev_class}{inc_class}{muted_class}">
-                        <td><span class="sev-badge {sev_class}">{html.escape(severity)}</span>{subtype_html}</td>
-                        <td>{file_display}</td>
-                        <td class="line-number">{line if line else "N/A"}</td>
-                        <td>{html.escape(message)}{source_html}{note_html}</td>
-                        <td>{type_html}</td>
-                    </tr>""")
+    issue_rows = [_category_row(issue, server_port) for issue in issues]
 
     desc = CATEGORY_DESCRIPTIONS.get(category, "")
     desc_html = f'\n            <p class="category-desc">{desc}</p>' if desc else ""
@@ -632,6 +588,51 @@ def _generate_category_section(category, issues, server_port):
                 </tbody>
             </table>
         </div>"""
+
+
+def _category_row(issue, server_port):
+    """Table row of one issue in a category section."""
+    file_path = issue.get("file", "Unknown")
+    line = issue.get("line", 0)
+    message = issue.get("message", "No message")
+    issue_type = issue.get("type", "")
+    severity = issue.get("severity", "warning")
+
+    has_valid_file = file_path and file_path != "Unknown" and os.path.isabs(file_path)
+
+    if has_valid_file:
+        localhost_url = _open_url(server_port, file_path, line)
+        file_display = f'<a href="{localhost_url}" class="file-link" target="_blank" title="Open in Sublime Text at line {line}: {html.escape(file_path)}">{html.escape(os.path.basename(file_path))}</a>{_alt_file_link(file_path)}'
+    else:
+        file_display = html.escape(file_path) if file_path else "N/A"
+
+    source_html = _include_source_link(issue, server_port) if has_valid_file else ""
+
+    sev_class = f"severity-{severity}"
+    inc_class = " from-include" if issue.get("include_name") and severity != SEVERITY_ERROR else ""
+    subtype = _rule_pill(issue)
+    subtype_html = f'<span class="subtype-tag">{html.escape(subtype)}</span>' if subtype else ""
+    muted_class, muted_tag, note_html = _muted_parts(issue)
+    subtype_html += muted_tag
+    type_html = f"<code>{html.escape(issue_type)}</code>" if issue_type else ""
+    return f"""
+                    <tr class="{sev_class}{inc_class}{muted_class}">
+                        <td><span class="sev-badge {sev_class}">{html.escape(severity)}</span>{subtype_html}</td>
+                        <td>{file_display}</td>
+                        <td class="line-number">{line if line else "N/A"}</td>
+                        <td>{html.escape(message)}{source_html}{note_html}</td>
+                        <td>{type_html}</td>
+                    </tr>"""
+
+
+def _alt_file_link(file_path):
+    """`[file]` link opening the file outside Sublime Text; empty when it has no file URI."""
+    try:
+        file_url = Path(file_path).as_uri()
+    except (ValueError, OSError):
+        return ""
+    return (f'<small style="margin-left: 8px;"><a href="{file_url}" class="alt-link" '
+            f'title="Open file: {html.escape(file_path)}">[file]</a></small>')
 
 
 def _muted_parts(issue):
@@ -662,18 +663,9 @@ def _include_source_link(issue, server_port):
 
 
 def _generate_file_section(file_path, issues, server_port):
-    """Generate HTML section for issues in a specific file."""
+    """Generate HTML section for a file, its issues grouped by category."""
     has_valid_file = file_path and file_path != "Unknown" and os.path.isabs(file_path)
-
-    if has_valid_file:
-        file_name = os.path.basename(file_path)
-        try:
-            file_link = Path(file_path).as_uri()
-        except (ValueError, OSError):
-            file_link = None
-    else:
-        file_name = file_path if file_path else "Unknown"
-        file_link = None
+    file_name = os.path.basename(file_path) if has_valid_file else (file_path or "Unknown")
 
     by_category = defaultdict(list)
     for issue in issues:
@@ -682,29 +674,7 @@ def _generate_file_section(file_path, issues, server_port):
     category_groups = []
     for category in sorted(by_category.keys()):
         cat_issues = by_category[category]
-        issue_items = []
-        for issue in cat_issues:
-            line = issue.get("line", 0)
-            message = issue.get("message", "No message")
-            severity = issue.get("severity", "warning")
-            localhost_url = _open_url(server_port, file_path, line)
-            source_html = _include_source_link(issue, server_port)
-
-            sev_class = f"severity-{severity}"
-            inc_class = " from-include" if issue.get("include_name") and severity != SEVERITY_ERROR else ""
-            subtype = _rule_pill(issue)
-            subtype_html = f' <span class="subtype-tag">{html.escape(subtype)}</span>' if subtype else ""
-            muted_class, muted_tag, note_html = _muted_parts(issue)
-            subtype_html += muted_tag
-            issue_items.append(f"""
-                        <li class="{sev_class}{inc_class}{muted_class}">
-                            <span class="sev-badge {sev_class}">{html.escape(severity)}</span>{subtype_html}
-                            <a href="{localhost_url}" class="file-link" target="_blank" title="Open in Sublime Text at line {line}">
-                                <span class="line-number">Line {line}:</span>
-                            </a>
-                            {html.escape(message)}{source_html}{note_html}
-                        </li>""")
-
+        issue_items = [_file_row(issue, file_path, server_port) for issue in cat_issues]
         category_groups.append(f"""
                 <div class="file-category">
                     <h5>{html.escape(category)} ({len(cat_issues)})</h5>
@@ -716,7 +686,7 @@ def _generate_file_section(file_path, issues, server_port):
     first_line = issues[0].get("line", 1) if issues else 1
     header_localhost_url = _open_url(server_port, file_path, first_line)
 
-    file_link_html = f'<small style="margin-left: 8px;"><a href="{file_link}" class="alt-link" title="Open file: {html.escape(file_path)}">[file]</a></small>' if file_link else ''
+    file_link_html = _alt_file_link(file_path) if has_valid_file else ""
     count = f"{len(issues)} issue" + ("" if len(issues) == 1 else "s")
 
     return f"""
@@ -729,6 +699,30 @@ def _generate_file_section(file_path, issues, server_port):
             <div class="file-path"><code>{html.escape(file_path)}</code></div>
             {''.join(category_groups)}
         </div>"""
+
+
+def _file_row(issue, file_path, server_port):
+    """List item of one issue in a file section, linking to its line in that file."""
+    line = issue.get("line", 0)
+    message = issue.get("message", "No message")
+    severity = issue.get("severity", "warning")
+    localhost_url = _open_url(server_port, file_path, line)
+    source_html = _include_source_link(issue, server_port)
+
+    sev_class = f"severity-{severity}"
+    inc_class = " from-include" if issue.get("include_name") and severity != SEVERITY_ERROR else ""
+    subtype = _rule_pill(issue)
+    subtype_html = f' <span class="subtype-tag">{html.escape(subtype)}</span>' if subtype else ""
+    muted_class, muted_tag, note_html = _muted_parts(issue)
+    subtype_html += muted_tag
+    return f"""
+                        <li class="{sev_class}{inc_class}{muted_class}">
+                            <span class="sev-badge {sev_class}">{html.escape(severity)}</span>{subtype_html}
+                            <a href="{localhost_url}" class="file-link" target="_blank" title="Open in Sublime Text at line {line}">
+                                <span class="line-number">Line {line}:</span>
+                            </a>
+                            {html.escape(message)}{source_html}{note_html}
+                        </li>"""
 
 
 def _get_css_styles():
