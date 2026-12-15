@@ -411,13 +411,20 @@ class KodidevkitBrowseKodiVfsCommand(sublime_plugin.WindowCommand):
 
     @run_async
     def on_done(self, index):
-        """List the picked folder's contents to browse further."""
+        """List the picked folder's contents to browse further, or show what to check."""
         if index == -1:
             return None
         node = self.nodes[index]
         data = kodi.request(method="Files.GetDirectory",
                             params={"directory": node[1], "media": "files"})
-        self.nodes = [[item["label"], item["file"]] for item in data["result"]["files"]]
+        files = data.get("result", {}).get("files") if isinstance(data, dict) else None
+        if files is None:
+            message = (f"Kodi did not list {node[1]}.\n\n"
+                       "Check that Kodi is running, JSON-RPC is enabled in its settings, and "
+                       "the connection settings in KodiDevKit's preferences match it.")
+            sublime.set_timeout(lambda: sublime.message_dialog(message), 0)
+            return None
+        self.nodes = [[item["label"], item["file"]] for item in files]
         self.window.show_quick_panel(items=self.nodes,
                                      on_select=self.on_done,
                                      selected_index=0)
