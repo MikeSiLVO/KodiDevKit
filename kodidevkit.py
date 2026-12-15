@@ -529,7 +529,7 @@ _PARAM_REF = re.compile(r"\$PARAM\[([^\]]+)\]")
 
 
 def _call_verdicts(view, condition, include):
-    """Verdict rows, one per way the include's calls fill the condition's $PARAM, up to a limit."""
+    """Verdict rows, one per way calls fill the $PARAM, up to a limit; None in request cooldown."""
     addon = INFOS.addon
     file_name = view.file_name()
     if addon is None or not file_name or getattr(addon, "include_usages", None) is None:
@@ -538,29 +538,15 @@ def _call_verdicts(view, condition, include):
     if not contexts:
         return _verdict_html(STATE_NEEDS_CONTEXT, f"nothing calls {include}")
 
-    names = list(dict.fromkeys(_PARAM_REF.findall(condition)))
-    variants = {}
-    for context in contexts:
-        filled = resolve_param_in_name(condition, context)
-        if not is_runtime_placeholder(filled):
-            values = ", ".join(f"{name}={_shortened(context.get(name, ''))}" for name in names)
-            variants.setdefault(filled, values)
+    variants = _call_variants(condition, contexts)
     if not variants:
         return _verdict_html(STATE_NEEDS_CONTEXT, f"only runtime placeholders fill {include}'s params")
 
-    rows, probes = [], []
-    for filled, values in list(variants.items())[:CALL_VARIANT_LIMIT]:
-        flattened, unknown = flatten_expressions(filled, _skin_expressions(view))
-        problem = (check_condition(flattened) if not unknown
-                   else (STATE_INVALID, f"undefined expression {sorted(unknown)[0]}"))
-        if problem:
-            rows.append((problem[0], f"{values}: {problem[1]}", None))
-        elif len(flattened) > EXPANSION_LIMIT:
-            rows.append((STATE_OFFLINE, f"{values}: expression too large to evaluate", None))
-        else:
-            rows.append((None, values, flattened))
-            probes += probe_booleans(flattened)
-
+    expressions = _skin_expressions(view)
+    rows = [_variant_row(filled, values, expressions)
+            for filled, values in list(variants.items())[:CALL_VARIANT_LIMIT]]
+    probes = [probe for state, _, flattened in rows if state is None
+              for probe in probe_booleans(flattened)]
     result = None
     if probes:
         if getattr(kodi, "_cooldown_until", 0) > time.time():
@@ -572,6 +558,31 @@ def _call_verdicts(view, condition, include):
     if hidden > 0:
         body += f'<div class="kdk-sub">and {hidden} more ways the calls fill it</div>'
     return body
+
+
+def _call_variants(condition, contexts):
+    """Conditions the calls make, each with its params as text; none with runtime placeholders."""
+    names = list(dict.fromkeys(_PARAM_REF.findall(condition)))
+    variants = {}
+    for context in contexts:
+        filled = resolve_param_in_name(condition, context)
+        if not is_runtime_placeholder(filled):
+            values = ", ".join(f"{name}={_shortened(context.get(name, ''))}" for name in names)
+            variants.setdefault(filled, values)
+    return variants
+
+
+def _variant_row(filled, values, expressions):
+    """State, popup text and flattened condition of one variant; state None if Kodi must judge."""
+    flattened, unknown = flatten_expressions(filled, expressions)
+    if unknown:
+        return STATE_INVALID, f"{values}: undefined expression {sorted(unknown)[0]}", flattened
+    problem = check_condition(flattened)
+    if problem:
+        return problem[0], f"{values}: {problem[1]}", flattened
+    if len(flattened) > EXPANSION_LIMIT:
+        return STATE_OFFLINE, f"{values}: expression too large to evaluate", flattened
+    return None, values, flattened
 
 
 def _shortened(value, columns=40):
