@@ -27,6 +27,31 @@ class KodidevkitReloadKodiLanguageFilesCommand(sublime_plugin.WindowCommand):
             INFOS.addon.update_labels()
 
 
+def _labels_by_text():
+    """Label entries by lowercased text, each with its source: Skin, Add-on or Kodi."""
+    addon = INFOS.addon
+    own = {id(po) for po in addon.po_files} if addon else set()
+    own_name = "Skin" if addon and addon.type == "skin" else "Add-on"
+    by_text = {}
+    for po_file in INFOS.get_po_files():
+        source = own_name if id(po_file) in own else "Kodi"
+        for entry in po_file:
+            if entry.msgid:
+                by_text.setdefault(entry.msgid.lower(), []).append((entry, source))
+    return by_text
+
+
+def _matching_labels(key, by_text):
+    """Quick panel row per matching label id, exact matches first, then up to ten close texts."""
+    similar = difflib.get_close_matches(key, list(by_text), n=10, cutoff=0.75)
+    ranked = [(key, "exact")] + [(text, "similar") for text in similar if text != key]
+    rows = {}
+    for text, kind in ranked:
+        for entry, source in by_text.get(text, []):
+            rows.setdefault(entry.msgctxt, [entry.msgid, f"{source} {entry.msgctxt}, {kind}"])
+    return rows
+
+
 class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
     """Command replacing the selected text with a matching label or a new one."""
 
@@ -45,33 +70,15 @@ class KodidevkitMoveToLanguageFileCommand(sublime_plugin.TextCommand):
         if region.begin() == region.end():
             logger.critical("Please select the complete label")
             return False
-        addon = INFOS.addon
-        own = {id(po) for po in addon.po_files} if addon else set()
-        own_name = "Skin" if addon and addon.type == "skin" else "Add-on"
-        by_text = {}
-        for po_file in INFOS.get_po_files():
-            source = own_name if id(po_file) in own else "Kodi"
-            for entry in po_file:
-                if entry.msgid:
-                    by_text.setdefault(entry.msgid.lower(), []).append((entry, source))
-
+        by_text = _labels_by_text()
         key = self.view.substr(region).lower()
-        similar = difflib.get_close_matches(key, list(by_text), n=10, cutoff=0.75)
-        ranked = [(key, "exact")] + [(text, "similar") for text in similar if text != key]
-        self.label_ids = []
-        self.labels = []
-        for text, kind in ranked:
-            for entry, source in by_text.get(text, []):
-                if entry.msgctxt not in self.label_ids:
-                    self.label_ids.append(entry.msgctxt)
-                    self.labels.append([entry.msgid, f"{source} {entry.msgctxt}, {kind}"])
-        create = ["Create new label", "Add the selected text to the language file"]
-        if key in by_text:
-            self.label_ids.append(None)
-            self.labels.append(create)
-        else:
-            self.label_ids.insert(0, None)
-            self.labels.insert(0, create)
+        rows = _matching_labels(key, by_text)
+        self.label_ids = list(rows)
+        self.labels = list(rows.values())
+        create_at = len(rows) if key in by_text else 0
+        self.label_ids.insert(create_at, None)
+        self.labels.insert(create_at, ["Create new label",
+                                       "Add the selected text to the language file"])
         sublime.active_window().show_quick_panel(items=self.labels,
                                                  on_select=lambda s: self.on_done(s, region),
                                                  selected_index=0)
