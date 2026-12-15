@@ -825,31 +825,24 @@ def _soft_wrap_source(text, max_col):
     """Hard-wrap long lines at `,`, `|` or `+`, giving minihtml break points."""
     if max_col <= 0:
         return text
-    out = []
-    for line in text.splitlines():
-        if len(line) <= max_col:
-            out.append(line)
-            continue
-        m = re.match(r"^[\t ]*", line)
-        indent = m.group(0) if m else ""
-        cont = indent + "    "
-        floor = len(indent) + 1  # don't break inside leading whitespace
+    return "\n".join(piece for line in text.splitlines() for piece in _wrapped_line(line, max_col))
 
-        remaining = line
-        while len(remaining) > max_col:
-            cut = -1
-            search_to = min(max_col, len(remaining) - 1)
-            for i in range(search_to, floor - 1, -1):
-                if remaining[i] in _WRAP_BREAK_CHARS:
-                    cut = i + 1
-                    break
-            if cut < 0:
-                break
-            out.append(remaining[:cut])
-            remaining = cont + remaining[cut:].lstrip()
-            floor = len(cont) + 1
-        out.append(remaining)
-    return "\n".join(out)
+
+def _wrapped_line(line, max_col):
+    """Pieces of the line, cut after break characters near the limit, all but the first indented."""
+    indent = line[:len(line) - len(line.lstrip("\t "))]
+    cont = indent + "    "
+    # a break character opening the text would end up alone on its line
+    floor = len(indent) + 1
+    pieces = []
+    while len(line) > max_col:
+        cut = max(line.rfind(char, floor, max_col + 1) for char in _WRAP_BREAK_CHARS) + 1
+        if not cut:
+            break
+        pieces.append(line[:cut])
+        line = cont + line[cut:].lstrip()
+        floor = len(cont) + 1
+    return [*pieces, line]
 
 
 def _setup_logging_once():
@@ -1264,8 +1257,6 @@ class KodiDevKit(sublime_plugin.EventListener):
     @staticmethod
     def _on_phantom_navigate(href, view):
         """Phantom link handler: dismiss, open the include line, or jump to the next issue."""
-        view_id = view.id()
-
         if href == "hide":
             KodiDevKit._clear_phantoms(view)
         elif href.startswith("open:"):
@@ -1273,29 +1264,17 @@ class KodiDevKit(sublime_plugin.EventListener):
             if window:
                 window.open_file(unquote(href[len("open:"):]), sublime.ENCODED_POSITION)
         elif href == "next":
-            if view_id not in KodiDevKit._validation_issues:
-                return
+            KodiDevKit._show_next_issue(view)
 
-            sorted_lines = KodiDevKit._validation_issues[view_id]
-            if not sorted_lines:
-                return
-
-            visible = view.visible_region()
-            visible_end_row = view.rowcol(visible.end())[0] + 1
-
-            next_idx = None
-            for i, line in enumerate(sorted_lines):
-                if line > visible_end_row:
-                    next_idx = i
-                    break
-
-            if next_idx is None:
-                next_idx = 0
-
-            next_line = sorted_lines[next_idx]
-            next_line_idx = max(0, next_line - 1)
-            point = view.text_point(next_line_idx, 0)
-            view.show_at_center(point)
+    @staticmethod
+    def _show_next_issue(view):
+        """Show the first line with issues below the visible area, else the file's first one."""
+        lines = KodiDevKit._validation_issues.get(view.id())
+        if not lines:
+            return
+        last_visible = view.rowcol(view.visible_region().end())[0] + 1
+        target = next((line for line in lines if line > last_visible), lines[0])
+        view.show_at_center(view.text_point(max(0, target - 1), 0))
 
     @staticmethod
     def _get_media_completions(media_path):
@@ -1401,88 +1380,70 @@ class KodiDevKit(sublime_plugin.EventListener):
         """Completions for the caret's place in one of the loaded addon's XML files."""
         start = time.time()
         addon = INFOS.addon
-        if not addon:
-            return []
-
         filename = view.file_name()
-        if not filename or not _in_addon(filename):
+        if not addon or not _in_addon(filename):
             return []
-
-        scope_name = view.scope_name(locations[0])
-        if "text.xml.kodi" not in scope_name:
+        if "text.xml.kodi" not in view.scope_name(locations[0]):
             return []
 
         folder = addon.xml_folder_of(filename)
+        _, detail = self._get_completion_context(view, locations[0])
+        if not detail:
+            return []
 
-        ctx_type, detail = self._get_completion_context(view, locations[0])
+        if detail == "condition":
+            line_start = view.line(locations[0]).begin()
+            values = _value_completions(view.substr(sublime.Region(line_start, locations[0])))
+            if values:
+                return (values, sublime.INHIBIT_WORD_COMPLETIONS
+                        | sublime.INHIBIT_EXPLICIT_COMPLETIONS)
+        items = self._completions_for_type(detail, addon, folder)
+        if not items:
+            return []
 
-        if ctx_type and detail:
-            if detail == "condition":
-                line_start = view.line(locations[0]).begin()
-                values = _value_completions(view.substr(sublime.Region(line_start, locations[0])))
-                if values:
-                    return (values, sublime.INHIBIT_WORD_COMPLETIONS
-                            | sublime.INHIBIT_EXPLICIT_COMPLETIONS)
-            items = self._completions_for_type(detail, addon, folder)
-            if items:
-                elapsed = time.time() - start
-                if elapsed > 0.2:
-                    logger.warning("on_query_completions SLOW: %.3fs count=%d ctx=%s", elapsed, len(items), detail)
-                flags = getattr(sublime, "INHIBIT_WORD_COMPLETIONS", 8)
-                return (items, flags)
-
-        return []
+        elapsed = time.time() - start
+        if elapsed > 0.2:
+            logger.warning("on_query_completions SLOW: %.3fs count=%d ctx=%s", elapsed, len(items), detail)
+        flags = getattr(sublime, "INHIBIT_WORD_COMPLETIONS", 8)
+        return (items, flags)
 
     def on_selection_modified_async(self, view):
         """Schedule the tooltip for a moved caret in the add-on's files, after the set delay."""
-        addon = INFOS.addon
-        if not addon:
-            return
-        if not _in_addon(view.file_name()):
-            return
-        sels = view.sel()
-        if len(sels) != 1:
+        if not _in_addon(view.file_name()) or not self._caret_moved(view):
             return
 
+        try:
+            delay = int(self.settings.get("tooltip_delay", 200)) / 1000.0
+        except (TypeError, ValueError):
+            delay = 0.2
+
+        pending, self.timer = self.timer, None
+        if pending is not None:
+            pending.cancel()
+            pending.join(timeout=0.05)
+        timer = Timer(delay, self.show_tooltip, (view,))
+        timer.daemon = True
+        timer.start()
+        self.timer = timer
+
+    def _caret_moved(self, view):
+        """True when the view's only caret, nothing selected, left its last place; notes the new."""
+        sels = view.sel()
+        if len(sels) != 1:
+            return False
         # the selection can change between the length check and the read
         try:
             region = sels[0]
         except IndexError:
-            return
-
+            return False
         if region.a != region.b:
-            return
+            return False
 
-        view_id = view.id()
-        prev = self._prev_selections.get(view_id)
+        prev = self._prev_selections.get(view.id())
         if prev is not None and region.a == prev.a and region.b == prev.b:
-            return
-        self._prev_selections[view_id] = region
-
-        delay_ms = self.settings.get("tooltip_delay", 200)
-        try:
-            delay = int(delay_ms) / 1000.0
-        except (TypeError, ValueError):
-            delay = 0.2
-
-        if self.timer is not None:
-            try:
-                if hasattr(self.timer, "cancel"):
-                    self.timer.cancel()
-                if hasattr(self.timer, "join") and self.timer.is_alive():
-                    self.timer.join(timeout=0.05)
-            except Exception as e:
-                logger.debug("Timer cleanup: %s", e)
-            finally:
-                self.timer = None
-
-        t = Timer(delay, self.show_tooltip, (view,))
-        try:
-            t.daemon = True
-        except Exception:
-            pass
-        t.start()
-        self.timer = t
+            return False
+        self._prev_selections[view.id()] = region
+        return True
 
     def get_tooltip(self, view):
         """Get the tooltip body for the cursor's current context, None when nothing applies."""
