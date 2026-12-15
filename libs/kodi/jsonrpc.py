@@ -49,6 +49,39 @@ def _without_negation_twins(result):
     return {**result, "result": trimmed}
 
 
+def _auth_header(settings):
+    """Authorization header value: the bearer token if one is set, else basic user and password."""
+    token = (settings.get("token") or "").strip()
+    if token:
+        return "Bearer " + token
+    user = (settings.get("kodi_username", "kodi") or "").strip()
+    pwd = (settings.get("kodi_password", "") or "").strip()
+    return "Basic " + base64.b64encode(f"{user}:{pwd}".encode("utf-8")).decode("ascii")
+
+
+def _log_introspect(result):
+    """Log whether Introspect answered, with Kodi's error if it sent one; never the payload."""
+    is_dict = isinstance(result, dict)
+    if is_dict and "result" in result:
+        logger.info("JSONRPC.Introspect received from Kodi; payload suppressed")
+        return
+    err = result.get("error") if is_dict else None
+    if isinstance(err, dict):
+        logger.info("JSONRPC.Introspect error %s: %s", err.get("code"), err.get("message"))
+    else:
+        logger.info("JSONRPC.Introspect unexpected response; payload suppressed")
+
+
+def _show_reply(method, result, debug):
+    """Show a reply: Introspect only logged, info queries printed, the rest logged if asked."""
+    if method == "JSONRPC.Introspect":
+        _log_introspect(result)
+    elif method in _USER_VISIBLE_METHODS:
+        print(json.dumps(_without_negation_twins(result), indent=2, ensure_ascii=False, sort_keys=True))
+    elif debug:
+        prettyprint(result)
+
+
 class KodiJsonrpc:
     """JSON-RPC client for a Kodi install: core paths, languages, addons, queries."""
     def __init__(self, settings=None):
@@ -71,7 +104,7 @@ class KodiJsonrpc:
             pass
 
     def request(self, method, params=None):
-        """Request the JSON-RPC method from Kodi; the parsed reply, or None on failure."""
+        """Request, show and return Kodi's reply; None on a network error or in its cooldown."""
         s = self.settings or {}
         # re-read each call so settings edits apply at once
         self.json_url = self._url()
@@ -85,17 +118,7 @@ class KodiJsonrpc:
         if params:
             data["params"] = params
 
-        headers = {"Content-Type": "application/json"}
-
-        token = (s.get("token") or "").strip()
-        if token:
-            headers["Authorization"] = "Bearer " + token
-        else:
-            user = (s.get("kodi_username", "kodi") or "").strip()
-            pwd = (s.get("kodi_password", "") or "").strip()
-            credentials = f"{user}:{pwd}"
-            b64 = base64.b64encode(credentials.encode("utf-8")).decode("ascii")
-            headers["Authorization"] = "Basic " + b64
+        headers = {"Content-Type": "application/json", "Authorization": _auth_header(s)}
 
         req = Request(self.json_url + "/jsonrpc",
                       data=json.dumps(data).encode("utf-8"),
@@ -111,22 +134,7 @@ class KodiJsonrpc:
             logger.debug("Kodi request SUCCESS: method=%s duration=%.3fs", method, request_duration)
 
             result = json.loads(raw.decode("utf-8"))
-            debug = bool(s.get("debug_mode", False))
-
-            is_dict = isinstance(result, dict)
-            if method == "JSONRPC.Introspect":
-                if is_dict and "result" in result:
-                    logger.info("JSONRPC.Introspect received from Kodi; payload suppressed")
-                else:
-                    err = result.get("error") if is_dict else None
-                    if isinstance(err, dict):
-                        logger.info("JSONRPC.Introspect error %s: %s", err.get("code"), err.get("message"))
-                    else:
-                        logger.info("JSONRPC.Introspect unexpected response; payload suppressed")
-            elif method in _USER_VISIBLE_METHODS:
-                print(json.dumps(_without_negation_twins(result), indent=2, ensure_ascii=False, sort_keys=True))
-            elif debug:
-                prettyprint(result)
+            _show_reply(method, result, bool(s.get("debug_mode", False)))
 
             self._cooldown_until = 0.0
             return result
