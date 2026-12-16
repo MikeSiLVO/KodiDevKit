@@ -463,6 +463,7 @@ def is_runtime_placeholder(text):
 
 # Kodi 22 and newer get Skin Shortcuts 3 from the Kodi repo, older releases version 2
 SKINSHORTCUTS_3_SINCE_RELEASE = "piers"
+_NOT_IN_NAME = re.compile(r"[^\w.-]+")
 
 
 def skinshortcuts_mismatch(addon):
@@ -495,14 +496,32 @@ def _only_skinshortcuts_3_files(names):
     return bool(names & {"menus.xml", "views.xml", "templates.xml"}) and not old
 
 
+def _template_names(addon):
+    """File names of the Skin Shortcuts template the release reads, then the one it does not."""
+    newer = addon.targets_release(SKINSHORTCUTS_3_SINCE_RELEASE)
+    return ("templates.xml", "template.xml") if newer else ("template.xml", "templates.xml")
+
+
 def skinshortcuts_templates(addon):
     """Paths of the templates that count: the one the release reads, or all on a mismatch."""
-    if skinshortcuts_mismatch(addon):
-        names = ["template.xml", "templates.xml"]
-    else:
-        names = ["templates.xml" if addon.targets_release(SKINSHORTCUTS_3_SINCE_RELEASE) else "template.xml"]
-    paths = [os.path.join(addon.path, "shortcuts", name) for name in names]
+    names = _template_names(addon)
+    paths = [os.path.join(addon.path, "shortcuts", name)
+             for name in (names if skinshortcuts_mismatch(addon) else names[:1])]
     return [path for path in paths if os.path.isfile(path)]
+
+
+def unread_template_uses(addon, names):
+    """Why a use in the template the release does not read is lost, per given name used there."""
+    read, unread = _template_names(addon)
+    path = os.path.join(addon.path, "shortcuts", unread)
+    root = None if path in skinshortcuts_templates(addon) else _shortcuts_root(path)
+    if root is None:
+        return {}
+    texts = root.xpath(".//text() | .//@content | .//@include")
+    words = {word for text in texts if not is_runtime_placeholder(text) for word in _NOT_IN_NAME.split(text)}
+    version = 3 if read == "templates.xml" else 2
+    return dict.fromkeys(words & names, f"shortcuts/{unread} names it, but {addon.release_label(addon.api_version)} "
+                                        f"gets Skin Shortcuts {version}, which reads {read} instead")
 
 
 def skinshortcuts_files(addon_path):

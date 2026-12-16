@@ -97,7 +97,7 @@ Checks `<include>Name</include>` and `<include content="Name">` references again
 
 **Errors:**
 - Include referenced but not defined.
-- Include defined but never referenced.
+- Include defined but never referenced. If there is a use that does not count, the message names it: the include is passed in a param the called include never reads, or is in the template of the Skin Shortcuts version not in use.
 - Include defined twice. Kodi uses the first definition.
 - Include with `<param>` children but no `<definition>`. Kodi ignores it.
 - `<include file="...">` naming a file that is missing, differs only by case, or lies outside the skin folder.

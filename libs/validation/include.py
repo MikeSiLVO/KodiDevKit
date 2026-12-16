@@ -5,6 +5,7 @@ import posixpath
 import re
 
 from ..utils.validation import (
+    CallContexts,
     create_issue,
     deduplicate_issues,
     find_includes_in_skinshortcuts_template,
@@ -16,6 +17,7 @@ from ..utils.validation import (
     shadowed_issues,
     skinshortcuts_mismatch,
     skinshortcuts_templates,
+    unread_template_uses,
 )
 from ..utils.files import folder_entries, is_inside, miscased_name
 from ..utils.xml import get_params, get_root_from_file
@@ -286,6 +288,33 @@ class ValidationInclude:
         return [{"line": 0, "type": "include", "file": path, "name": inc_name} for path in templates
                 for inc_name in find_includes_in_skinshortcuts_template(path, known_includes)]
 
+    def _unread_param_uses(self, folder, names):
+        """Why passing an include's name to a param nothing reads is lost, per given name passed."""
+        includes = self.addon.include_map[folder]
+        lost = {}
+        for target, contexts in CallContexts(self.addon, folder).contexts.items():
+            passed = {(param, value) for context in contexts.values() for param, value in context.items()
+                      if value in names}
+            if not passed or target not in includes:
+                continue
+            defaults = includes[target][1]
+            read = {param for param, _default, direct, forwards in self.addon.include_params(folder, target)
+                    if direct or forwards}
+            for param, value in sorted(passed):
+                if param not in read and defaults.get(param) != value:
+                    lost.setdefault(value, f"it is passed as {param} to {target}, which never reads that param")
+        return lost
+
+    def _explain_unused(self, folder, issues):
+        """Explain in each unused include's message the use that does not count, if there is one."""
+        unused = {issue["name"]: issue for issue in issues if issue["rule"] == "includes.unused"}
+        if not unused:
+            return
+        names = set(unused)
+        reasons = {**unread_template_uses(self.addon, names), **self._unread_param_uses(folder, names)}
+        for name, reason in reasons.items():
+            unused[name]["message"] += f"; {reason}"
+
     def _skinshortcuts_issues(self):
         """Issue for a skin its release's Skin Shortcuts version cannot serve."""
         mismatch = skinshortcuts_mismatch(self.addon)
@@ -313,6 +342,7 @@ class ValidationInclude:
         issues.extend(reference_issues(
             self.addon, folder, "include", refs, include_definitions,
             skip=lambda name: not name.strip() or name.startswith("$") or self._is_runtime_include(name)))
+        self._explain_unused(folder, issues)
         issues.extend(shadowed_issues(
             self.addon, folder,
             ("include", "include without definition", "constant", "expression", "default")))

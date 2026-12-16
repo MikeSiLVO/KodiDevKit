@@ -134,6 +134,33 @@ class TestIncludeValidation(ValidationTestCase):
         messages = [i["message"] for i in IncludeCheck(self.provider.addon).check()]
         self.assertNotIn("Unused include: Face", messages)
 
+    def test_unused_include_names_the_unread_param_it_is_passed_in(self):
+        """The message names the include that drops the param; a param that is read adds nothing."""
+        files = {
+            "Includes.xml": '<includes>'
+                            + "".join(f'<include name="{name}"><label>a</label></include>'
+                                      for name in ("Direct", "Forwarded", "Shown", "OwnDefault"))
+                            + '<include name="Panel"><param name="spare">OwnDefault</param><definition>'
+                              '<include content="Inner"><param name="body">$PARAM[inner]</param></include>'
+                              '<label>$PARAM[title]</label></definition></include>'
+                              '<include name="Inner"><definition><width>1</width></definition></include></includes>',
+            "Home.xml": '<window><controls><include content="Panel"><param name="content">Direct</param>'
+                        '<param name="inner">Forwarded</param><param name="title">Shown</param>'
+                        '</include></controls></window>',
+        }
+        for name, text in files.items():
+            with open(os.path.join(self.test_dir, "16x9", name), "w", encoding="utf-8") as f:
+                f.write(text)
+
+        self.provider.init_addon(self.test_dir)
+        messages = [i["message"] for i in IncludeCheck(self.provider.addon).check() if i["rule"] == "includes.unused"]
+        self.assertEqual(messages, [
+            "Unused include: Direct; it is passed as content to Panel, which never reads that param",
+            "Unused include: Forwarded; it is passed as body to Inner, which never reads that param",
+            "Unused include: Shown",
+            "Unused include: OwnDefault",
+        ])
+
     def test_defined_include_no_issue(self):
         """Test that defined includes don't trigger issues when used."""
         includes_xml = """<?xml version="1.0" encoding="UTF-8"?>
@@ -539,7 +566,7 @@ class TestSkinShortcutsVersion(ValidationTestCase):
     }
 
     def _result(self, release, imported, files):
-        """Templates whose include and variable count, and the messages of the version error."""
+        """Templates that count and the version error messages, the unused reasons checked first."""
         with tempfile.TemporaryDirectory() as root:
             for folder in ("16x9", "shortcuts"):
                 os.makedirs(os.path.join(root, folder))
@@ -565,6 +592,11 @@ class TestSkinShortcutsVersion(ValidationTestCase):
             undefined = {i["subject"] for i in VariableCheck(provider.addon).check()
                          if i["rule"] == "variables.undefined"}
         prefixes = {"template.xml": "Old", "templates.xml": "New"}
+        reads = "2, which reads template.xml" if release == "omega" else "3, which reads templates.xml"
+        reasons = {i["message"] for i in issues if i["rule"] == "includes.unused" and ";" in i["message"]}
+        self.assertEqual(reasons, {f"Unused include: {prefixes[name]}Include; shortcuts/{name} names it, but "
+                                   f"{provider.addon.release_label(release)} gets Skin Shortcuts {reads} instead"
+                                   for name in files if name in prefixes and f"{prefixes[name]}Include" in unused})
         includes = {name for name, prefix in prefixes.items() if f"{prefix}Include" not in unused}
         variables = {name for name, prefix in prefixes.items() if f"{prefix}Var" not in undefined}
         self.assertEqual(includes, variables)
