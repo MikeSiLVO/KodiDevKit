@@ -19396,7 +19396,11 @@ msgctxt "#35254"
 msgid "Save the game automatically during game play, if supported. Resume playing where you left off."
 msgstr ""
 
-#empty string with id 35255
+#. Label of the in-game setting that frames the game with its bezel artwork
+#: addons/skin.estuary/xml/Includes_SettingsDialog.xml
+msgctxt "#35255"
+msgid "Bezel"
+msgstr ""
 
 #. Error message when a game client fails to install when a game is being launched
 #: xbmc/games/dialogs/GUIDialogSelectGameClient.cpp
@@ -26709,4 +26713,16 @@ msgstr ""
 #: system/settings/settings.xml
 msgctxt "#40866"
 msgid "What to report for a title whose picture changes shape partway through."
+msgstr ""
+
+#. A disc playlist's default audio language in its description, eg. 'English Audio'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40867"
+msgid "{0:s} Audio"
+msgstr ""
+
+#. A disc playlist's default subtitle language in its description, eg. 'English Subtitles'
+#: xbmc/filesystem/DiscDirectoryHelper.cpp
+msgctxt "#40868"
+msgid "{0:s} Subtitles"
 msgstr ""
