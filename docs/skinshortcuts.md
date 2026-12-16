@@ -10,7 +10,7 @@ This means some includes, variables, and XML structures only exist at runtime an
 
 1. **The `shortcuts/` folder**: Every XML file in it is read for references to the skin's variables and maps. The files themselves are not validated (see the end of this page).
 
-2. **The template**: `shortcuts/templates.xml` (v3), else `shortcuts/template.xml` (v2). Its include references count as used, and the variables it declares count as defined.
+2. **The template**: `shortcuts/template.xml` (v2) or `shortcuts/templates.xml` (v3), whichever the checked Kodi version's Skin Shortcuts reads. Its include references count as used, and the variables it declares count as defined.
 
 3. **addon.xml**: When the skin imports `script.skinshortcuts` or `script.skinvariables`, an undefined `$EXP` or constant name is a warning instead of an error, since the add-on may write it at runtime.
 
@@ -22,7 +22,14 @@ This means some includes, variables, and XML structures only exist at runtime an
 | Override files | `shortcuts/overrides.xml` | Split across multiple files |
 | Include syntax | `<include>Name</include>` | `<include content="Name">` and `<skinshortcuts include="Name">` |
 
-KodiDevKit checks for v3 first (`templates.xml`), then falls back to v2 (`template.xml`).
+Kodi 22 (Piers) and newer get v3, older releases get v2. A skin can ship the files of both; include references and variable declarations in the template of the version not in use do not count.
+
+A skin that imports `script.skinshortcuts` gets one error when the checked release's version cannot serve it:
+
+- Kodi 21 (Omega): the skin imports 3.0.0 or newer, or every Skin Shortcuts file it ships is for v3.
+- Kodi 22 (Piers) and newer: `shortcuts/` has neither `menus.xml` nor `views.xml`.
+
+With that error, includes named in either template count as used, and variables declared in either count as defined.
 
 ## What KodiDevKit marks as used
 

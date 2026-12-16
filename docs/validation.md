@@ -102,6 +102,7 @@ Checks `<include>Name</include>` and `<include content="Name">` references again
 - Include with `<param>` children but no `<definition>`. Kodi ignores it.
 - `<include file="...">` naming a file that is missing, differs only by case, or lies outside the skin folder.
 - An `Includes.xml` named with different case. Kodi looks for `Includes.xml` exactly.
+- A skin that the checked Kodi release's [Skin Shortcuts version](skinshortcuts.md#v2-vs-v3) cannot serve.
 
 **Runtime names:** References to `skinshortcuts-*`, `skinvariables-*` and `script-*-includes` are never reported as undefined, and neither is a missing `<include file="script-*-includes.xml">`. Add-ons write these at runtime.
 

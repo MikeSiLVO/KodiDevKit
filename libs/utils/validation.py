@@ -461,14 +461,48 @@ def is_runtime_placeholder(text):
     return "$SKINSHORTCUTS" in upper or "$PROPERTY[" in upper
 
 
-def find_skinshortcuts_template(addon_path):
-    """Path of the shortcuts template, newer name first, or None when the skin ships neither."""
-    shortcuts_dir = os.path.join(addon_path, "shortcuts")
-    for filename in ("templates.xml", "template.xml"):
-        path = os.path.join(shortcuts_dir, filename)
-        if os.path.isfile(path):
-            return path
-    return None
+# Kodi 22 and newer get Skin Shortcuts 3 from the Kodi repo, older releases version 2
+SKINSHORTCUTS_3_SINCE_RELEASE = "piers"
+
+
+def skinshortcuts_mismatch(addon):
+    """Import line and message when the release's Skin Shortcuts cannot serve the skin, or None."""
+    node = addon.root.find("requires/import[@addon='script.skinshortcuts']")
+    if node is None:
+        return None
+    release = addon.release_label(addon.api_version)
+    names = {os.path.basename(path) for path in skinshortcuts_files(addon.path)}
+    if addon.targets_release(SKINSHORTCUTS_3_SINCE_RELEASE):
+        if names & {"menus.xml", "views.xml"}:
+            return None
+        return node.sourceline, (f"{release} gets Skin Shortcuts 3, which builds no menus or widgets for this skin: "
+                                 f"shortcuts/ has neither menus.xml nor views.xml")
+    version = node.get("version")
+    if (addon._safe_version_tuple(version) or ()) >= (3,):
+        problem = f"so the import of version {version} cannot be met and the skin does not install"
+    elif _only_skinshortcuts_3_files(names):
+        problem = "which reads none of the skin's shortcuts files; they are all for version 3"
+    else:
+        return None
+    newer = next(item for item in addon.RELEASES if item["name"] == SKINSHORTCUTS_3_SINCE_RELEASE)
+    return node.sourceline, (f"{release} gets Skin Shortcuts 2, {problem}. A skin only for {newer['label']} or newer "
+                             f"should import xbmc.gui {newer['gui_version']}")
+
+
+def _only_skinshortcuts_3_files(names):
+    """True when the shortcuts file names hold version 3 files and none version 2 reads."""
+    old = {name for name in names if name in ("template.xml", "overrides.xml") or name.endswith(".DATA.xml")}
+    return bool(names & {"menus.xml", "views.xml", "templates.xml"}) and not old
+
+
+def skinshortcuts_templates(addon):
+    """Paths of the templates that count: the one the release reads, or all on a mismatch."""
+    if skinshortcuts_mismatch(addon):
+        names = ["template.xml", "templates.xml"]
+    else:
+        names = ["templates.xml" if addon.targets_release(SKINSHORTCUTS_3_SINCE_RELEASE) else "template.xml"]
+    paths = [os.path.join(addon.path, "shortcuts", name) for name in names]
+    return [path for path in paths if os.path.isfile(path)]
 
 
 def skinshortcuts_files(addon_path):

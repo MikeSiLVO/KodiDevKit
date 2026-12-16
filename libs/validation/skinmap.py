@@ -54,7 +54,7 @@ class ValidationMap:
         from ..addon.addon import Addon
 
         issues = []
-        supported = self._release_supports_maps()
+        supported = self.addon.targets_release(MAPS_SINCE_RELEASE)
 
         for folder in self.addon.xml_folders:
             definitions = self._collect_definitions(folder)
@@ -79,16 +79,6 @@ class ValidationMap:
             progress_callback(f"Complete: {len(issues)} issues")
 
         return issues
-
-    def _release_supports_maps(self):
-        """True when the skin targets a Kodi release that has skin maps."""
-        from ..addon.addon import Addon
-
-        names = [item["name"] for item in Addon.RELEASES]
-        target = getattr(self.addon, "api_version", None)
-        if target not in names or MAPS_SINCE_RELEASE not in names:
-            return True
-        return names.index(target) >= names.index(MAPS_SINCE_RELEASE)
 
     def _collect_definitions(self, folder):
         """Collect every `<map>` in load order, with its ref and where it was written."""

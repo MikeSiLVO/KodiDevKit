@@ -5,15 +5,17 @@ import posixpath
 import re
 
 from ..utils.validation import (
+    create_issue,
     deduplicate_issues,
     find_includes_in_skinshortcuts_template,
-    find_skinshortcuts_template,
     is_runtime_generated_file,
     reference_issues,
     reference_summary,
     resolve_param_in_name,
     scanned,
     shadowed_issues,
+    skinshortcuts_mismatch,
+    skinshortcuts_templates,
 )
 from ..utils.files import folder_entries, is_inside, miscased_name
 from ..utils.xml import get_params, get_root_from_file
@@ -149,7 +151,7 @@ def _case_walk(base, parts):
 
 
 class ValidationInclude:
-    """Checker for undefined, unused and shadowed includes, and a misnamed Includes.xml."""
+    """Checker for include faults, a misnamed Includes.xml and an unfit Skin Shortcuts version."""
 
     def __init__(self, addon):
         self.addon = addon
@@ -276,15 +278,23 @@ class ValidationInclude:
         return refs, issues
 
     def _template_refs(self, folder, progress_callback):
-        """References for the folder's includes the skinshortcuts template names."""
-        template_path = find_skinshortcuts_template(self.addon.path)
-        if not template_path:
-            return []
-        if progress_callback:
+        """References for the folder's includes named in the skinshortcuts templates that count."""
+        templates = skinshortcuts_templates(self.addon)
+        if templates and progress_callback:
             progress_callback("Checking SkinShortcuts template...")
         known_includes = set(self.addon.include_map.get(folder, {}).keys())
-        return [{"line": 0, "type": "include", "file": template_path, "name": inc_name}
-                for inc_name in find_includes_in_skinshortcuts_template(template_path, known_includes)]
+        return [{"line": 0, "type": "include", "file": path, "name": inc_name} for path in templates
+                for inc_name in find_includes_in_skinshortcuts_template(path, known_includes)]
+
+    def _skinshortcuts_issues(self):
+        """Issue for a skin its release's Skin Shortcuts version cannot serve."""
+        mismatch = skinshortcuts_mismatch(self.addon)
+        if not mismatch:
+            return []
+        line, message = mismatch
+        return [create_issue(message, file=self.addon.xml_file, line=line, type="include", name="script.skinshortcuts",
+                             severity=SEVERITY_ERROR, rule="includes.skinshortcuts-version",
+                             subject="script.skinshortcuts")]
 
     def _folder_issues(self, folder, default, progress_callback):
         """Issues for one folder: Includes.xml name, padded calls, references, shadows, loops."""
@@ -310,13 +320,13 @@ class ValidationInclude:
         return issues
 
     def check(self, progress_callback=None):
-        """Check for undefined, unused, shadowed or looping includes and a misnamed Includes.xml."""
+        """Check the includes' references, shadows and loops, Includes.xml and Skin Shortcuts."""
         total_includes = sum(len(self.addon.include_map.get(f, {})) for f in self.addon.xml_folders)
         total_files = sum(len(self.addon.window_files.get(f, [])) for f in self.addon.xml_folders)
         if progress_callback:
             progress_callback(f"Scanning {total_files} files for {total_includes} includes...")
 
-        listitems = []
+        listitems = self._skinshortcuts_issues()
         default = getattr(self.addon, "default_xml_folder", None)
         for folder in self.addon.xml_folders:
             listitems.extend(self._folder_issues(folder, default, progress_callback))

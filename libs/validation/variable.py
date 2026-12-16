@@ -3,7 +3,6 @@
 import os
 import re
 from ..utils.validation import (
-    find_skinshortcuts_template,
     find_variable_definitions_in_skinshortcuts_template,
     find_variables_in_skinshortcuts_file,
     reference_issues,
@@ -12,6 +11,7 @@ from ..utils.validation import (
     scanned,
     shadowed_issues,
     skinshortcuts_files,
+    skinshortcuts_templates,
 )
 from ..utils.expressions import bracket_body, builtin_calls
 from ..utils.xml import blank_xml_comments
@@ -74,11 +74,9 @@ class ValidationVariable:
                 for name, (node, file_path) in self.addon.variable_map.get(folder, {}).items()]
 
     def _template_defined(self):
-        """Variables the shortcuts template declares, which exist only at runtime."""
-        template_path = find_skinshortcuts_template(self.addon.path)
-        if not template_path:
-            return set()
-        return find_variable_definitions_in_skinshortcuts_template(template_path)
+        """Variables declared in the shortcuts templates that count, which exist only at runtime."""
+        return {name for path in skinshortcuts_templates(self.addon)
+                for name in find_variable_definitions_in_skinshortcuts_template(path)}
 
 
 def _var_refs(line, number, path):

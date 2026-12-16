@@ -71,6 +71,7 @@ RULES = {
     "includes.duplicate-constant": "A later constant of a name already defined; Kodi uses the first.",
     "includes.duplicate-expression": "A later expression of a name already defined; Kodi uses the first.",
     "includes.duplicate-default": "A later <default> for a control type already given one; Kodi uses the first.",
+    "includes.skinshortcuts-version": "A skin that the checked release's Skin Shortcuts version cannot serve.",
     "variables.undefined": "A $VAR naming no variable.",
     "variables.unused": "A variable nothing uses.",
     "variables.duplicate": "A later variable of a name already defined; Kodi uses the first.",

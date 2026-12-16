@@ -97,6 +97,11 @@ class Addon:
                             f"known: {', '.join(item['name'] for item in self.RELEASES)}")
         return release
 
+    def targets_release(self, name: str) -> bool:
+        """True when the targeted Kodi release is the named one or newer."""
+        names = [item["name"] for item in self.RELEASES]
+        return names.index(self.api_version) >= names.index(name)
+
     def add_notice(self, message):
         """Add and log a notice of something weakening this run's results, skipping repeats."""
         if message not in self.notices:

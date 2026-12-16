@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.base import ValidationTestCase, IncludeCheck
+from tests.base import ValidationTestCase, IncludeCheck, VariableCheck
 from libs.infoprovider.provider import InfoProvider
 
 
@@ -504,6 +504,7 @@ class TestIncludeValidation(ValidationTestCase):
         with open(template_path, "w", encoding="utf-8") as f:
             f.write(templates_xml)
 
+        self.provider.settings = {"kodi_release": "piers"}
         self.provider.init_addon(self.test_dir)
         checker = IncludeCheck(self.provider.addon)
         issues = checker.check()
@@ -519,6 +520,95 @@ class TestIncludeValidation(ValidationTestCase):
 
         truly_unused = [i for i in issues if "UnusedV3Include" in i.get("message", "") and "unused" in i.get("message", "").lower()]
         self.assertEqual(len(truly_unused), 1, "Should still flag actually unused includes")
+
+
+class TestSkinShortcutsVersion(ValidationTestCase):
+    """Templates that count, and the version error, by Kodi release, import and files."""
+
+    V2 = '<import addon="script.skinshortcuts" version="1.0.17"/>'
+    V3 = '<import addon="script.skinshortcuts" version="3.0.0~beta9"/>'
+    FILES = {
+        "menus.xml": "<menus/>",
+        "overrides.xml": "<overrides/>",
+        "mainmenu.DATA.xml": "<shortcuts/>",
+        "template.xml": '<template><other include="w"><controls><include>OldInclude</include></controls></other>'
+                        '<variables><variable name="OldVar"><value>a</value></variable></variables></template>',
+        "templates.xml": '<templates><template include="w"><controls><include>NewInclude</include></controls>'
+                         '<variables><variable name="NewVar"><value>a</value></variable></variables>'
+                         '</template></templates>',
+    }
+
+    def _result(self, release, imported, files):
+        """Templates whose include and variable count, and the messages of the version error."""
+        with tempfile.TemporaryDirectory() as root:
+            for folder in ("16x9", "shortcuts"):
+                os.makedirs(os.path.join(root, folder))
+            texts = {
+                "addon.xml": '<addon id="skin.test" version="1.0.0" name="Test" provider-name="test"><requires>'
+                             f'<import addon="xbmc.gui" version="5.17.0"/>{imported}</requires>'
+                             '<extension point="xbmc.gui.skin"><res width="1920" height="1080" aspect="16:9" '
+                             'default="true" folder="16x9"/></extension></addon>',
+                "16x9/Includes.xml": '<includes><include name="OldInclude"><width>1</width></include>'
+                                     '<include name="NewInclude"><width>1</width></include></includes>',
+                "16x9/Home.xml": '<window><controls><control type="label"><label>$VAR[OldVar]$VAR[NewVar]</label>'
+                                 '</control></controls></window>',
+                **{f"shortcuts/{name}": self.FILES[name] for name in files},
+            }
+            for rel, text in texts.items():
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as f:
+                    f.write(text)
+            provider = InfoProvider()
+            provider.settings = {"kodi_release": release}
+            provider.init_addon(root)
+            issues = IncludeCheck(provider.addon).check()
+            unused = {i["subject"] for i in issues if i["rule"] == "includes.unused"}
+            undefined = {i["subject"] for i in VariableCheck(provider.addon).check()
+                         if i["rule"] == "variables.undefined"}
+        prefixes = {"template.xml": "Old", "templates.xml": "New"}
+        includes = {name for name, prefix in prefixes.items() if f"{prefix}Include" not in unused}
+        variables = {name for name, prefix in prefixes.items() if f"{prefix}Var" not in undefined}
+        self.assertEqual(includes, variables)
+        return includes, [i["message"] for i in issues if i["rule"] == "includes.skinshortcuts-version"]
+
+    def test_only_the_template_the_release_reads_counts(self):
+        """A skin its release can serve gets no error; the other version's template is left out."""
+        both = ("menus.xml", "template.xml", "templates.xml")
+        cases = [
+            ("omega", self.V2, both, {"template.xml"}),
+            ("omega", "", both, {"template.xml"}),
+            ("omega", self.V2, ("menus.xml", "templates.xml", "overrides.xml"), set()),
+            ("omega", self.V2, ("menus.xml", "templates.xml", "mainmenu.DATA.xml"), set()),
+            ("omega", self.V2, (), set()),
+            ("piers", self.V2, both, {"templates.xml"}),
+            ("piers", self.V3, both, {"templates.xml"}),
+            ("piers", self.V2, ("menus.xml", "template.xml"), set()),
+            ("piers", "", ("template.xml",), set()),
+            ("q", self.V2, both, {"templates.xml"}),
+        ]
+        for release, imported, files, expected in cases:
+            with self.subTest(release=release, imported=imported, files=files):
+                self.assertEqual(self._result(release, imported, files), (expected, []))
+
+    def test_a_skin_its_release_cannot_serve_gets_one_error(self):
+        """The version error stands alone: every template the skin ships still counts."""
+        advice = ". A skin only for Kodi 22 (Piers) or newer should import xbmc.gui 5.18.0"
+        no_install = ("Kodi 21 (Omega) gets Skin Shortcuts 2, so the import of version 3.0.0~beta9 cannot be met and "
+                      f"the skin does not install{advice}")
+        unread = ("Kodi 21 (Omega) gets Skin Shortcuts 2, which reads none of the skin's shortcuts files; "
+                  f"they are all for version 3{advice}")
+        unbuilt = ("Kodi 22 (Piers) gets Skin Shortcuts 3, which builds no menus or widgets for this skin: "
+                   "shortcuts/ has neither menus.xml nor views.xml")
+        cases = [
+            ("omega", self.V3, ("template.xml", "templates.xml"), no_install),
+            ("omega", self.V3, ("template.xml",), no_install),
+            ("omega", self.V2, ("menus.xml", "templates.xml"), unread),
+            ("piers", self.V2, ("template.xml", "overrides.xml"), unbuilt),
+            ("piers", self.V2, (), unbuilt),
+        ]
+        for release, imported, files, message in cases:
+            with self.subTest(release=release, imported=imported, files=files):
+                counted = set(files) & {"template.xml", "templates.xml"}
+                self.assertEqual(self._result(release, imported, files), (counted, [message]))
 
 
 if __name__ == "__main__":

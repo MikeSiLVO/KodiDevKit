@@ -459,6 +459,7 @@ class TestVariableBasicValidation(ValidationTestCase):
         with open(template_path, "w", encoding="utf-8") as f:
             f.write(templates_xml)
 
+        self.provider.settings = {"kodi_release": "piers"}
         self.provider.init_addon(self.test_dir)
         checker = VariableCheck(self.provider.addon)
         issues = checker.check()
@@ -513,6 +514,7 @@ class TestVariableBasicValidation(ValidationTestCase):
         with open(template_path, "w", encoding="utf-8") as f:
             f.write(templates_xml)
 
+        self.provider.settings = {"kodi_release": "piers"}
         self.provider.init_addon(self.test_dir)
         checker = VariableCheck(self.provider.addon)
         issues = checker.check()
