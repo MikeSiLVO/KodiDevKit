@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -76,34 +77,32 @@ def _bound_names(node) -> list[str]:
     return []
 
 
+def _named_units(node, prefix=""):
+    """Yield (qualified name, source) per function, method and assigned name, then the rest."""
+    # statements binding no plain name still change behavior; compare them as one lump
+    residual = []
+    for child in node.body:
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            yield prefix + child.name, ast.unparse(child)
+        elif isinstance(child, ast.ClassDef):
+            yield from _named_units(child, prefix + child.name + ".")
+        elif names := _bound_names(child):
+            # whitelists and severity constants drift as readily as code
+            for name in names:
+                yield prefix + name, ast.unparse(child)
+        else:
+            residual.append(ast.unparse(child))
+    if residual:
+        yield f"<{prefix.rstrip('.')} body>" if prefix else "<module prelude>", "\n".join(residual)
+
+
 def units(path: Path) -> dict[str, str]:
     """Comparable pieces of the file by qualified name, as source without docstrings."""
     try:
         tree = StripDocs().visit(ast.parse(path.read_text(encoding="utf-8")))
     except (OSError, SyntaxError):
         return {}
-    out: dict[str, str] = {}
-
-    def walk(node, prefix=""):
-        # statements binding no plain name still change behavior; compare them as one lump
-        residual = []
-        for child in node.body:
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                out[prefix + child.name] = ast.unparse(child)
-            elif isinstance(child, ast.ClassDef):
-                walk(child, prefix + child.name + ".")
-            elif names := _bound_names(child):
-                # whitelists and severity constants drift as readily as code
-                for name in names:
-                    out[prefix + name] = ast.unparse(child)
-            else:
-                residual.append(ast.unparse(child))
-        if residual:
-            label = "<module prelude>" if not prefix else f"<{prefix.rstrip('.')} body>"
-            out[label] = "\n".join(residual)
-
-    walk(tree)
-    return out
+    return dict(_named_units(tree))
 
 
 def find_kdk(explicit: str | None) -> Path:
@@ -156,32 +155,43 @@ def versions(kdk: Path) -> tuple[str, str]:
     return ours, found.group(1) if found else "unknown"
 
 
+def _compare(rel: str, src: Path, dst: Path) -> tuple[str, list[str]]:
+    """Compare a kdk file with ours: missing, same, text, exempt, or drift with its names."""
+    if not dst.exists():
+        return "missing", []
+    if src.read_bytes() == dst.read_bytes():
+        return "same", []
+    if src.suffix != ".py":
+        return "drift", ["<file contents>"]
+    a, b = units(src), units(dst)
+    differing = {name for name in a.keys() | b.keys() if a.get(name) != b.get(name)}
+    unexpected = differing - EXEMPT.get(rel, set())
+    if unexpected:
+        return "drift", sorted(unexpected)
+    return ("exempt" if differing else "text"), []
+
+
+def _print_fixes(drifted: list[str], missing: list[str]) -> None:
+    """Print which files --apply fixes and which need porting by hand."""
+    auto = [rel for rel in drifted if rel not in EXEMPT] + missing
+    manual = [rel for rel in drifted if rel in EXEMPT]
+    print()
+    if auto:
+        print(f"`--apply` fixes {len(auto)}: " + ", ".join(auto))
+    if manual:
+        print(f"`--apply` will NOT touch {len(manual)} (declared divergent); port by hand "
+              "or widen the entry in EXEMPT: " + ", ".join(manual))
+
+
 def check(kdk: Path) -> int:
     """Check mirror and versions, print a summary; 1 on drift, a missing file or split versions."""
-    drifted, missing, exempt_ok, textonly, clean = [], [], 0, 0, 0
-    for rel, src, dst in pairs(kdk):
-        if not dst.exists():
-            missing.append(rel)
-            continue
-        if src.read_bytes() == dst.read_bytes():
-            clean += 1
-            continue
-        if src.suffix != ".py":
-            drifted.append((rel, ["<file contents>"]))
-            continue
-        a, b = units(src), units(dst)
-        differing = {n for n in set(a) & set(b) if a[n] != b[n]} | (set(a) ^ set(b))
-        allowed = EXEMPT.get(rel, set())
-        unexpected = differing - allowed
-        if unexpected:
-            drifted.append((rel, sorted(unexpected)))
-        elif differing:
-            exempt_ok += 1
-        else:
-            textonly += 1
+    found = [(rel, *_compare(rel, src, dst)) for rel, src, dst in pairs(kdk)]
+    counts = Counter(state for _, state, _ in found)
+    drifted = [(rel, names) for rel, state, names in found if state == "drift"]
+    missing = [rel for rel, state, _ in found if state == "missing"]
 
-    print(f"byte-identical: {clean}   logic-identical (text differs): {textonly}   "
-          f"declared-divergent: {exempt_ok}   DRIFT: {len(drifted)}   missing: {len(missing)}")
+    print(f"byte-identical: {counts['same']}   logic-identical (text differs): {counts['text']}   "
+          f"declared-divergent: {counts['exempt']}   DRIFT: {len(drifted)}   missing: {len(missing)}")
     ours, theirs = versions(kdk)
     print(f"version: KodiDevKit {ours}   kdk {theirs}" + ("" if ours == theirs else "   MISMATCH"))
     for rel in missing:
@@ -191,14 +201,7 @@ def check(kdk: Path) -> int:
         for n in names:
             print(f"      {n}")
     if drifted or missing:
-        auto = [r for r, _ in drifted if r not in EXEMPT] + missing
-        manual = [r for r, _ in drifted if r in EXEMPT]
-        print()
-        if auto:
-            print(f"`--apply` fixes {len(auto)}: " + ", ".join(auto))
-        if manual:
-            print(f"`--apply` will NOT touch {len(manual)} (declared divergent); port by hand "
-                  "or widen the entry in EXEMPT: " + ", ".join(manual))
+        _print_fixes([rel for rel, _ in drifted], missing)
         return 1
     return int(ours != theirs)
 
