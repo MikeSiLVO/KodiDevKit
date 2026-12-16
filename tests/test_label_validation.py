@@ -180,6 +180,30 @@ class TestLabelValidation(ValidationTestCase):
         self.assertIn("not translated: Hello.World", messages[0])
         self.assertTrue(messages[1].startswith("Possible missing $INFO[] wrapper: Player.Title."))
 
+    def test_image_name_an_action_takes_is_not_untranslated(self):
+        """An image name passes only when an action of its own item takes that exact name."""
+        passing = [
+            ("hevc.png", "Skin.SetString($VAR[Target],hevc.png)"),
+            ("divx 4.PNG", 'SetProperty(Flag,"divx 4.PNG",Home)'),
+            ("flag (1).jpg", "RunScript(script.flags, flag (1).jpg)"),
+        ]
+        reported = [
+            ("alone.png", "noop"),
+            ("other.png", "Skin.SetString(Flag,another.png)"),
+            ("part.png", "Skin.SetString(Flag,flags/part.png)"),
+            ("Pick sentence.png", "Skin.SetString(Flag,sentence.png)"),
+            ("Dolby Vision", "Skin.SetString(Flag,Dolby Vision)"),
+            ("neighbor.png", "Skin.SetString(Flag,hevc.png)"),
+        ]
+        items = "".join(f"<item><label>{label}</label><onclick>{action}</onclick></item>"
+                        for label, action in passing + reported)
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write(f'<window><controls><control type="list" id="50"><onclick>SetProperty(a,neighbor.png)</onclick>'
+                    f'<content>{items}</content></control></controls></window>')
+        self.provider.init_addon(self.test_dir)
+        subjects = [i["subject"] for i in self.provider.check_labels() if i["rule"] == "labels.not-translated"]
+        self.assertEqual(subjects, [label for label, _action in reported])
+
     def test_numeric_label_no_untranslated_warning(self):
         """Test that numeric labels don't trigger untranslated warnings."""
         home_xml = """<?xml version="1.0" encoding="UTF-8"?>

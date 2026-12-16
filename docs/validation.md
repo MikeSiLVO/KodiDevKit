@@ -140,7 +140,7 @@ Checks label references and text content in label-like tags (`<label>`, `<label2
 - An infolabel such as `Player.Art(fanart)` written without `$INFO[]`, which Kodi shows as plain text.
 - An add-on id such as `plugin.video.foo` written as a label.
 
-**Filtering:** Brand names (Kodi, YouTube, Netflix, etc.) and technical terms (HDR, PVR, HEVC, etc.) are not flagged as untranslated since they read the same in every language.
+**Filtering:** Brand names (Kodi, YouTube, Netflix, etc.) and technical terms (HDR, PVR, HEVC, etc.) are not flagged as untranslated since they read the same in every language. Neither is an image file name that an action of the same item or control takes, as in a list for picking an image: `<label>hevc.png</label>` beside `<onclick>Skin.SetString(Flag,hevc.png)</onclick>`.
 
 **Generated file exclusion:** `script-skinshortcuts-includes.xml` is left out of the label, ID, font and image checks since its content is generated at runtime.
 

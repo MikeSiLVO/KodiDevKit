@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 _LABEL_TAGS = frozenset(['label', 'altlabel', 'label2', 'hinttext'])
 # Kodi reads only the body's leading digits as the string id
 _LOCALIZE_PATTERN = re.compile(r"\$LOCALIZE\[\s*(\d+)")
+_IMAGE_FILE_NAME = re.compile(r"[^\\/]+\.(?:png|jpe?g|gif|bmp|webp)", re.I)
 _LABEL_BLOCK_MARKERS = ("$INFO[", "$VAR[", "$PARAM[", "$NUMBER[", "$ADDON[", "$MAP[")
 _LABEL_ATTRS = {"viewtype": ("label",), "fontset": ("idloc",), "label": ("fallback",), "label2": ("fallback",),
                 "altlabel": ("fallback",), "hinttext": ("fallback",)}
@@ -174,10 +175,19 @@ def _reads_as_words(text):
             and not any(block in text for block in _LABEL_BLOCK_MARKERS))
 
 
+def _is_chosen_image(label):
+    """True when a label is only the image file name an action beside it takes as an argument."""
+    text = label.text or ""
+    if not _IMAGE_FILE_NAME.fullmatch(text):
+        return False
+    argument = re.compile(rf'[(,]\s*"?{re.escape(text)}"?\s*[,)]')
+    return any(argument.search(node.text or "") for node in label.xpath("../*") if node.tag in CONTROL_ACTION_TAGS)
+
+
 def _label_texts(element):
     """Yield (text, where) per label the element writes as words rather than a string id."""
     text = element.text or ""
-    if element.tag in _LABEL_TAGS and _reads_as_words(text):
+    if element.tag in _LABEL_TAGS and _reads_as_words(text) and not _is_chosen_image(element):
         yield text, f"<{element.tag}>"
     for attr in _LABEL_ATTRS.get(element.tag, ()):
         value = (element.get(attr) or "").strip()
