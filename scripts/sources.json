@@ -36,13 +36,6 @@
     ]
   },
   {
-    "symbol": "libs/infoprovider/checker.py:CheckerMixin._validate_enum_value",
-    "kodi": [
-      "xbmc/guilib/GUIControlFactory.cpp:CGUIControlFactory::Create",
-      "xbmc/utils/XMLUtils.cpp:XMLUtils::GetBoolean"
-    ]
-  },
-  {
     "symbol": "libs/infoprovider/checker.py:CheckerMixin.check_file",
     "kodi": [
       "xbmc/guilib/GUIListItemLayout.cpp:CGUIListItemLayout::LoadLayout"
@@ -333,6 +326,13 @@
       "xbmc/guilib/VisibleEffect.cpp:CAnimEffect::GetTweener",
       "xbmc/utils/SortUtils.cpp:SortUtils::SortMethodFromString",
       "xbmc/guilib/listproviders/DirectoryProvider.cpp:CDirectoryProvider::UpdateBrowse"
+    ]
+  },
+  {
+    "symbol": "libs/validation/constants.py:enum_problem",
+    "kodi": [
+      "xbmc/guilib/GUIControlFactory.cpp:CGUIControlFactory::Create",
+      "xbmc/utils/XMLUtils.cpp:XMLUtils::GetBoolean"
     ]
   },
   {
