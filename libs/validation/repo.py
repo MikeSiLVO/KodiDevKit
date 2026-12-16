@@ -141,6 +141,10 @@ class ValidationRepo:
             self._add("addon.xml", node.sourceline, "repo.gui-too-old", f"xbmc.gui {version} is older than the "
                                                     f"{release['gui_abi']} {name} still accepts, "
                                                     f"so it will not load the skin")
+        elif wanted < self.addon._safe_version_tuple(release["gui_version"]) and not release.get("development"):
+            self._add("addon.xml", node.sourceline, "repo.gui-below-release", f"xbmc.gui {version} loads on {name}, but "
+                                                    f"a skin submitted for it has to import the "
+                                                    f"{release['gui_version']} it ships")
 
     def _validate(self, element, schema_name):
         """Validate against a schema, reporting each error at the addon.xml line it names."""

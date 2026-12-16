@@ -96,8 +96,17 @@ class TestRepo(unittest.TestCase):
                          ["Kodi repo: xbmc.gui 5.19.0 is newer than the 5.18.0 Kodi 22 (Piers) ships, "
                           "so it will not load the skin"])
         self.assertEqual(self._messages({"kodi_release": "q"}), [])
+
+    def test_forced_release_newer_than_the_gui_import(self):
+        """An import below what the release ships is reported, except for one in development."""
         self._addon(gui="5.17.0")
+        self.assertEqual(self._messages({"kodi_release": "piers"}),
+                         ["Kodi repo: xbmc.gui 5.17.0 loads on Kodi 22 (Piers), but a skin submitted for it "
+                          "has to import the 5.18.0 it ships"])
+        self.assertEqual(self._messages({"kodi_release": "omega"}), [])
+        self._addon(gui="5.18.0")
         self.assertEqual(self._messages({"kodi_release": "piers"}), [])
+        self.assertEqual(self._messages({"kodi_release": "q"}), [])
 
     def test_addon_xml_rules(self):
         self._addon(version="1.0", news="x" * 1501, addon_id="skin.other")

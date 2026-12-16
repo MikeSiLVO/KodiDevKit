@@ -114,6 +114,7 @@ RULES = {
     "repo.no-metadata": "An addon.xml without an xbmc.addon.metadata extension.",
     "repo.gui-too-new": "An xbmc.gui import newer than the release checked, which will not load it.",
     "repo.gui-too-old": "An xbmc.gui import older than the release checked still accepts.",
+    "repo.gui-below-release": "An xbmc.gui import the release checked accepts, but older than the one it ships.",
     "repo.schema": "An addon.xml that breaks the add-on schema.",
     "repo.undeclared-asset": "An icon or fanart file not declared in <assets>.",
     "repo.empty-asset": "An empty tag in <assets>.",
@@ -187,6 +188,7 @@ ADDON_CHECKER = {
     "repo.empty-asset": "warning",
     "repo.extension-point": "problem",
     "repo.file-type": "warning",
+    "repo.gui-below-release": "warning",
     "repo.gui-too-new": "problem",
     "repo.gui-too-old": "problem",
     "repo.id-mismatch": "problem",
@@ -206,7 +208,8 @@ ADDON_CHECKER = {
 }
 
 # rules the Kodi repo reviewers refuse a skin on, beyond those the add-on checker fails
-REVIEW_BLOCKERS = {"repo.asset-location", "repo.no-screenshot", "repo.too-many-screenshots", "repo.language-case"}
+REVIEW_BLOCKERS = {"repo.asset-location", "repo.no-screenshot", "repo.too-many-screenshots", "repo.language-case",
+                   "repo.gui-below-release"}
 # warnings a Kodi repo submission is still refused on; a parse error is reported as an error already
 BLOCKING_WARNINGS = frozenset(
     ({rule for rule, level in ADDON_CHECKER.items() if level == "problem"} - {"xml.parse-error"}) | REVIEW_BLOCKERS)

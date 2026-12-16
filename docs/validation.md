@@ -263,7 +263,7 @@ Checks file encoding, line endings and the files the skin ships.
 
 Checks what the Kodi repo's review tooling checks. Every finding is a warning labeled "Kodi repo".
 
-- `addon.xml`: version, id, extension points, the `xbmc.gui` import and its fit with [`kodi_release`](settings.md#validation), and the add-on schema.
+- `addon.xml`: version, id, extension points, the `xbmc.gui` import and the add-on schema. With [`kodi_release`](settings.md#validation) set, the skin has to import the `xbmc.gui` version that release ships, 5.18.0 for Kodi 22 (Piers), even where Kodi would load an older one. A release still in development takes any version it can load.
 - Artwork named in `addon.xml`: it exists and has an accepted type, size and file size. An icon, screenshot or banner must be solid and a clearlogo needs a transparent background, which the add-on checker only finds in an RGBA PNG.
 - A skin's artwork: at least one and at most 10 screenshots, and the icon and fanart in the `resources` folder.
 - Language folders: named `resource.language.<code>`, with `en_gb` present.
