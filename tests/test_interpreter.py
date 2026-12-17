@@ -933,7 +933,7 @@ class TestControlChildValidation(unittest.TestCase):
         self.assertEqual([(i["line"], i["severity"]) for i in interp.interpret(root)], [(9, SEVERITY_WARNING)])
 
     def test_duplicate_severity_follows_which_copy_is_dropped(self):
-        """Severity and rule follow which copy Kodi drops; an own override of an include passes."""
+        """The dropped copies here warn, except an include's copy below the control's own tag."""
         attribs = {"button": {"enable": {}, "selected": {}, "usealttexture": {}}}
         values = {"button": {}}
         root = _parse("""
@@ -953,8 +953,8 @@ class TestControlChildValidation(unittest.TestCase):
         interp = XmlInterpreter(template_attribs=attribs, template_values=values)
         issues = interp.interpret(root)
         self.assertEqual([(i["message"], i["severity"], i["rule"], i.get("include_name")) for i in issues], [
-            ("Invalid multiple tags for control: <enable>, include 'A' already sets it", SEVERITY_WARNING,
-             "xml.include-duplicate-tag", None),
+            ("<enable> repeats the value include 'A' already sets; to override the include, put this tag above it",
+             SEVERITY_WARNING, "xml.include-duplicate-tag", None),
             ("Invalid multiple tags for control: <usealttexture>, this copy is never read (from include 'B')",
              SEVERITY_WARNING, "xml.include-duplicate-tag", "B"),
         ])
@@ -1004,6 +1004,7 @@ class TestControlChildValidation(unittest.TestCase):
                          ['Redundant <aligny>: same value as <default type="label">'])
 
     def test_own_value_after_include_is_ignored(self):
+        """An own value below an include's different one is an error; one above it passes."""
         attribs = {"button": {"enable": {}, "selected": {}}}
         values = {"button": {}}
         root = _parse("""
@@ -1021,8 +1022,8 @@ class TestControlChildValidation(unittest.TestCase):
         interp = XmlInterpreter(template_attribs=attribs, template_values=values)
         issues = interp.interpret(root)
         self.assertEqual([(i["message"], i["severity"]) for i in issues],
-                         [("Invalid multiple tags for control: <enable>, ignored because include 'Size' "
-                           "sets it first", SEVERITY_ERROR)])
+                         [("<enable> is ignored because include 'Size' sets it first; to override the include, "
+                           "put this tag above it", SEVERITY_ERROR)])
 
 
 class TestUnknownRoot(unittest.TestCase):

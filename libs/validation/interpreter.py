@@ -501,10 +501,13 @@ class XmlInterpreter:
         elif first_inc is None:
             self._add_issue(later, SEVERITY_ERROR, message, rule="xml.duplicate-tag")
         elif (later.text or "").strip() == (first.text or "").strip():
-            self._add_issue(later, SEVERITY_WARNING, f"{message}, include '{first_inc}' already sets it",
+            self._add_issue(later, SEVERITY_WARNING, f"<{later.tag}> repeats the value include '{first_inc}' already "
+                                                     f"sets; to override the include, put this tag above it",
                             rule="xml.include-duplicate-tag")
         else:
-            self._add_issue(later, SEVERITY_ERROR, f"{message}, ignored because include '{first_inc}' sets it first", rule="xml.duplicate-tag")
+            self._add_issue(later, SEVERITY_ERROR, f"<{later.tag}> is ignored because include '{first_inc}' sets it "
+                                                   f"first; to override the include, put this tag above it",
+                            rule="xml.duplicate-tag")
 
     def _validate_enum_value(self, node, value: str, value_type: str, part: str = PARAM_TEXT):
         """Validate an enum value against ALLOWED_VALUES, reporting a miss."""
