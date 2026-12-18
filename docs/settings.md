@@ -40,7 +40,7 @@ Configure the connection to Kodi's JSON-RPC interface. Enable it in Kodi under S
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `auto_skin_check` | bool | `true` | Run validation checks automatically when saving XML files. Results appear as inline phantoms. |
-| `phantom_severity_level` | string | `"warning"` | Minimum severity for on-save phantoms. Values: `"error"`, `"warning"`. Full reports always show everything. |
+| `phantom_severity_level` | string | `"warning"` | Minimum severity for on-save phantoms. Values: `"error"`, `"warning"`, `"hint"`. Full reports list every severity. |
 | `hide_include_warnings` | bool | `true` | Hide warnings that originate from include content, everywhere: on-save phantoms, the validation results view, and the HTML report's initial state. Errors from includes are always shown, and `Defaults.xml` issues are reported at their source (not treated as include warnings). Set `false` to show them. |
 | `kodi_release` | string | `""` | Release to validate against: `"omega"` (Kodi 21), `"piers"` (Kodi 22) or `"q"` (Kodi 23, in development). Empty uses the release the skin's `xbmc.gui` import names, or `"piers"` when it names none. An unknown value is reported and ignored. |
 | `validation_exclude` | list | `["shortcuts"]` | Folder or file names XML Validation skips, on save and in the report. Matches any path component, so `"shortcuts"` skips any file inside a `shortcuts/` folder. |
@@ -49,6 +49,7 @@ Configure the connection to Kodi's JSON-RPC interface. Enable it in Kodi under S
 **`phantom_severity_level` values:**
 - `"error"`: only errors (broken brackets, invalid values, conditions Kodi cannot parse).
 - `"warning"`: errors and warnings (invalid tags, repeated tags). The default.
+- `"hint"`: errors, warnings and hints (a tag that repeats its `<default>`, an empty `<visible>`).
 
 See [Validation](validation.md) for details on what each validator checks.
 

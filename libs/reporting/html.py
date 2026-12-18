@@ -3,11 +3,11 @@
 import os
 import html
 from datetime import datetime
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import quote
 from ..utils.files import REPORT_NAME
-from ..validation.constants import SEVERITY_ERROR, SEVERITY_WARNING
+from ..validation.constants import SEVERITY_ERROR, SEVERITY_HINT, SEVERITY_WARNING
 from ..validation.suppress import muted_note
 
 
@@ -122,7 +122,20 @@ def _generate_html_template(skin_name, skin_path,
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     inc_hidden_js = "true" if hide_include_warnings else "false"
     inc_btn_active = "" if hide_include_warnings else " active"
-    total_errors, total_warnings, total_muted = _severity_totals(all_issues)
+    total_errors, total_warnings, total_hints, total_muted = _severity_totals(all_issues)
+    hidden_js = '["hint"]' if total_hints else ""
+    hint_button = ""
+    if total_hints:
+        hint_button = ('<button class="sev-toggle" data-severity="hint" '
+                       'onclick="toggleSeverity(this.dataset.severity, this)" '
+                       f'title="Findings that break nothing in Kodi but may be a mistake">&#x2139; Hints ({total_hints})'
+                       '</button>')
+    hint_stat = (f"""
+                <div class="stat-box stat-box-hint">
+                    <div class="stat-number stat-number-hint">{total_hints}</div>
+                    <div class="stat-label">Hints</div>
+                </div>""" if total_hints else "")
+    hint_header = "\n                        <th>Hints</th>" if total_hints else ""
 
     muted_button = ""
     if total_muted:
@@ -239,7 +252,7 @@ def _generate_html_template(skin_name, skin_path,
             }});
         }});
 
-        const hiddenSeverities = new Set();
+        const hiddenSeverities = new Set({hidden_js});
         let includeWarningsHidden = {inc_hidden_js};
         let mutedHidden = false;
 
@@ -268,8 +281,9 @@ def _generate_html_template(skin_name, skin_path,
 
         function elementHidden(el) {{
             if (mutedHidden && el.classList.contains('muted')) return true;
-            if (el.classList.contains('severity-error') && hiddenSeverities.has('error')) return true;
-            if (el.classList.contains('severity-warning') && hiddenSeverities.has('warning')) return true;
+            for (const severity of hiddenSeverities) {{
+                if (el.classList.contains('severity-' + severity)) return true;
+            }}
             if (includeWarningsHidden && el.classList.contains('from-include')) return true;
             return false;
         }}
@@ -286,12 +300,13 @@ def _generate_html_template(skin_name, skin_path,
         }}
 
         function applyFilters() {{
-            document.querySelectorAll('.severity-error, .severity-warning').forEach(el => {{
+            document.querySelectorAll('.severity-error, .severity-warning, .severity-hint').forEach(el => {{
                 el.style.display = elementHidden(el) ? 'none' : '';
             }});
 
             let totalErrors = 0;
             let totalWarnings = 0;
+            let totalHints = 0;
             let totalMuted = 0;
             const isMuted = tr => tr.classList.contains('muted');
             const counted = (rows, cls) =>
@@ -305,6 +320,7 @@ def _generate_html_template(skin_name, skin_path,
                 section.style.display = rows.length === 0 ? 'none' : '';
                 totalErrors += counted(rows, 'severity-error');
                 totalWarnings += counted(rows, 'severity-warning');
+                totalHints += counted(rows, 'severity-hint');
                 totalMuted += rows.filter(isMuted).length;
             }});
 
@@ -318,12 +334,15 @@ def _generate_html_template(skin_name, skin_path,
                     .filter(tr => tr.style.display !== 'none');
                 const errCount = counted(visibleRows, 'severity-error');
                 const warnCount = counted(visibleRows, 'severity-warning');
+                const hintCount = counted(visibleRows, 'severity-hint');
                 const mutedCount = visibleRows.filter(isMuted).length;
                 const errBadge = row.querySelector('.badge-error');
                 const warnBadge = row.querySelector('.badge-warning');
+                const hintBadge = row.querySelector('.badge-hint');
                 const mutedBadge = row.querySelector('.badge-muted');
                 if (errBadge) errBadge.textContent = errCount;
                 if (warnBadge) warnBadge.textContent = warnCount;
+                if (hintBadge) hintBadge.textContent = hintCount;
                 if (mutedBadge) mutedBadge.textContent = mutedCount;
                 row.style.display = visibleRows.length === 0 ? 'none' : '';
             }});
@@ -338,9 +357,11 @@ def _generate_html_template(skin_name, skin_path,
 
             const errorStat = document.querySelector('.stat-number-error');
             const warningStat = document.querySelector('.stat-number-warning');
+            const hintStat = document.querySelector('.stat-number-hint');
             const mutedStat = document.querySelector('.stat-number-muted');
             if (errorStat) errorStat.textContent = totalErrors;
             if (warningStat) warningStat.textContent = totalWarnings;
+            if (hintStat) hintStat.textContent = totalHints;
             if (mutedStat) mutedStat.textContent = totalMuted;
 
             updateExportLink();
@@ -399,6 +420,7 @@ def _generate_html_template(skin_name, skin_path,
                         <span style="font-size: 0.85em; color: rgba(255,255,255,0.7); margin-right: 6px;">Filter:</span>
                         <button class="sev-toggle active" data-severity="error" onclick="toggleSeverity('error', this)">&#x2716; Errors</button>
                         <button class="sev-toggle active" data-severity="warning" onclick="toggleSeverity('warning', this)">&#x26A0; Warnings</button>
+                        {hint_button}
                         <button class="sev-toggle{inc_btn_active}" data-filter="include" onclick="toggleIncludeWarnings(this)" title="Warnings sourced from &lt;include&gt; content (mostly educational)">&#x26A0; Include warnings</button>
                         {muted_button}
                     </div>
@@ -416,7 +438,7 @@ def _generate_html_template(skin_name, skin_path,
                 <div class="stat-box stat-box-warning">
                     <div class="stat-number stat-number-warning">{total_warnings}</div>
                     <div class="stat-label">Warnings</div>
-                </div>{muted_stat}
+                </div>{hint_stat}{muted_stat}
                 <div class="stat-box">
                     <div class="stat-number">{len(categories)}</div>
                     <div class="stat-label">Categories</div>
@@ -428,7 +450,7 @@ def _generate_html_template(skin_name, skin_path,
             </div>
 
 
-            {_generate_severity_legend(bool(total_muted))}
+            {_generate_severity_legend(bool(total_muted), bool(total_hints))}
 
             <h3>Issues by Category</h3>
             <table class="summary-table">
@@ -436,12 +458,12 @@ def _generate_html_template(skin_name, skin_path,
                     <tr>
                         <th>Category</th>
                         <th>Errors</th>
-                        <th>Warnings</th>{muted_header}
+                        <th>Warnings</th>{hint_header}{muted_header}
                         <th>Link</th>
                     </tr>
                 </thead>
                 <tbody>
-                    {_generate_category_summary_rows(all_issues, bool(total_muted))}
+                    {_generate_category_summary_rows(all_issues, bool(total_muted), bool(total_hints))}
                 </tbody>
             </table>
         </section>
@@ -473,12 +495,11 @@ def _generate_html_template(skin_name, skin_path,
 
 
 def _severity_totals(all_issues):
-    """Error and warning counts of the unmuted issues, then the muted count."""
+    """Error, warning and hint counts of the unmuted issues, then the muted count."""
     flat = [issue for issues in all_issues.values() for issue in issues]
-    counted = [issue for issue in flat if not issue.get("muted")]
-    errors = sum(1 for issue in counted if issue.get("severity", "warning") == SEVERITY_ERROR)
-    warnings = sum(1 for issue in counted if issue.get("severity", "warning") == SEVERITY_WARNING)
-    return errors, warnings, len(flat) - len(counted)
+    counted = Counter(issue.get("severity", SEVERITY_WARNING) for issue in flat if not issue.get("muted"))
+    muted = len(flat) - sum(counted.values())
+    return counted[SEVERITY_ERROR], counted[SEVERITY_WARNING], counted[SEVERITY_HINT], muted
 
 
 def _category_sections(all_issues, server_port, progress_callback, total):
@@ -506,8 +527,19 @@ def _file_sections(issues_by_file, server_port, progress_callback):
     return sections
 
 
-def _generate_severity_legend(with_muted=False):
-    """Generate a severity level legend box, with a muted row when asked."""
+def _generate_severity_legend(with_muted=False, with_hints=False):
+    """Generate a severity level legend box, with hint and muted rows when asked."""
+    hint_row = ""
+    if with_hints:
+        hint_row = """
+                <div class="legend-row">
+                    <span class="legend-indicator legend-hint"></span>
+                    <div class="legend-content">
+                        <strong>Hint</strong> - Breaks nothing in Kodi, but may be a mistake.
+                        <div class="legend-note">Hidden until the Hints button is turned on.
+                        Hints are not counted as errors or warnings.</div>
+                    </div>
+                </div>"""
     muted_row = ""
     if with_muted:
         muted_row = """
@@ -535,12 +567,12 @@ def _generate_severity_legend(with_muted=False):
                         <strong>Warning</strong> - Skin still works.
                         <div class="legend-note">Kodi silently ignores unknown XML tags and skips unrecognized attributes. Textures.xbt resolves filenames case-insensitively, but skins without packed textures use direct filesystem paths and case mismatches will fail on Linux.</div>
                     </div>
-                </div>""" + muted_row + """
+                </div>""" + hint_row + muted_row + """
             </div>"""
 
 
-def _generate_category_summary_rows(all_issues, with_muted=False):
-    """Generate table rows for category summary with error/warning split, and muted when asked."""
+def _generate_category_summary_rows(all_issues, with_muted=False, with_hints=False):
+    """Generate the category summary rows: errors, warnings, then hints and muted when asked."""
     rows = []
     for category, issues in sorted(all_issues.items(), key=lambda x: -len(x[1])):
         category_id = category.lower().replace(" ", "-")
@@ -548,6 +580,10 @@ def _generate_category_summary_rows(all_issues, with_muted=False):
         error_count = sum(1 for i in counted if i.get("severity") == SEVERITY_ERROR)
         warning_count = sum(1 for i in counted if i.get("severity") == SEVERITY_WARNING)
         muted_count = len(issues) - len(counted)
+        hint_cell = ""
+        if with_hints:
+            hint_count = sum(1 for i in counted if i.get("severity") == SEVERITY_HINT)
+            hint_cell = f'<td><span class="badge badge-hint">{hint_count}</span></td>'
         muted_cell = ""
         if with_muted:
             muted_cell = f'<td><span class="badge badge-muted">{muted_count}</span></td>'
@@ -556,7 +592,7 @@ def _generate_category_summary_rows(all_issues, with_muted=False):
                         <td><strong>{html.escape(category)}</strong></td>
                         <td><span class="badge badge-error">{error_count}</span></td>
                         <td><span class="badge badge-warning">{warning_count}</span></td>
-                        {muted_cell}
+                        {hint_cell}{muted_cell}
                         <td><a href="#cat-{category_id}">View →</a></td>
                     </tr>""")
     return ''.join(rows)
@@ -726,7 +762,7 @@ def _file_row(issue, file_path, server_port):
 
 
 def _get_css_styles():
-    """Get the report's CSS."""
+    """Get the CSS the report page inlines in its style tag."""
     return """
         * {
             margin: 0;
@@ -1086,6 +1122,15 @@ def _get_css_styles():
             border-left: 3px solid #e65100;
         }
 
+        .sev-badge.severity-hint {
+            background: #e3f2fd;
+            color: #1565c0;
+        }
+
+        tr.severity-hint {
+            border-left: 3px solid #1565c0;
+        }
+
         .severity-filters {
             display: flex;
             align-items: center;
@@ -1146,6 +1191,11 @@ def _get_css_styles():
         .badge-warning {
             background: #e65100;
         }
+
+        .stat-box-hint { border-left-color: #1565c0; }
+        .stat-number-hint { color: #1565c0; }
+        .badge-hint { background-color: #1565c0; }
+        .legend-hint { background-color: #1565c0; }
 
         .stat-box-muted { border-left-color: #757575; }
         .stat-number-muted { color: #757575; }

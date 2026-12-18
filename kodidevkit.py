@@ -40,6 +40,7 @@ from .libs.utils.xml import PARSER, get_root_from_file, parse_error_issue  # noq
 from .libs.utils.validation import (  # noqa: E402
     CallContexts, is_runtime_placeholder, resolve_param_in_name)
 from .libs.sublime.view import jump_to_label_declaration  # noqa: E402
+from .libs.validation.constants import SEVERITIES, SEVERITY_WARNING  # noqa: E402
 from .libs.infoprovider.provider import INFOS  # noqa: E402
 from .libs.kodi.jsonrpc import kodi  # noqa: E402
 
@@ -147,6 +148,8 @@ _VERDICT_TEXT = {
 
 # XML's five predefined entities; conditions carry them as &amp; and quotes
 _XML_ENTITIES = {"&quot;": '"', "&apos;": "'", "&lt;": "<", "&gt;": ">", "&amp;": "&"}
+_SEVERITY_RANK = {severity: rank for rank, severity in enumerate(SEVERITIES)}
+_SEVERITY_COLORS = {"error": "--redish", "warning": "--orangish", "hint": "--bluish"}
 
 
 def _decode_entities(text):
@@ -1166,11 +1169,6 @@ class KodiDevKit(sublime_plugin.EventListener):
 
         total_lines = len(sorted_lines)
 
-        severity_colors = {
-            "error":   "--redish",
-            "warning": "--orangish",
-        }
-
         for line_idx, line_num in enumerate(sorted_lines):
             line_issues = issues_by_line[line_num]
 
@@ -1178,19 +1176,18 @@ class KodiDevKit(sublime_plugin.EventListener):
             point = view.text_point(line, 0)
             region = sublime.Region(point, point)
 
-            severity_rank = {"error": 0, "warning": 1}
             worst = min(
-                (issue.get("severity", "warning") for issue in line_issues),
-                key=lambda s: severity_rank.get(s, 1)
+                (issue.get("severity", SEVERITY_WARNING) for issue in line_issues),
+                key=lambda s: _SEVERITY_RANK.get(s, 1)
             )
-            border_color = severity_colors.get(worst, "--orangish")
+            border_color = _SEVERITY_COLORS.get(worst, "--orangish")
 
             issue_items = []
             for issue in line_issues:
                 msg = html.escape(issue.get("message", "Unknown issue"))
                 issue_type = html.escape(issue.get("type", ""))
                 sev = issue.get("severity", "warning")
-                sev_color = severity_colors.get(sev, "--orangish")
+                sev_color = _SEVERITY_COLORS.get(sev, "--orangish")
                 badge = f'<span class="sev-badge" style="color: var({sev_color});">[{sev}]</span> '
                 source = ""
                 if issue.get("include_file") and issue.get("include_line"):
@@ -2011,13 +2008,11 @@ class KodiDevKit(sublime_plugin.EventListener):
 
     def _phantom_issues(self, all_issues, filename_full):
         """Rows phantoms show: severe enough, unmuted, in the file, not a hidden include warning."""
-        severity_rank = {"error": 0, "warning": 1}
-        min_level = self.settings.get("phantom_severity_level", "warning")
-        max_rank = severity_rank.get(min_level, 1)
+        max_rank = _SEVERITY_RANK.get(self.settings.get("phantom_severity_level", SEVERITY_WARNING), 1)
         hide_include_warnings = self.settings.get("hide_include_warnings", True)
         return [
             i for i in all_issues
-            if severity_rank.get(i.get("severity", "warning"), 1) <= max_rank
+            if _SEVERITY_RANK.get(i.get("severity", SEVERITY_WARNING), 1) <= max_rank
             and not i.get("muted")
             and self._issue_in_file(i, filename_full)
             and not (hide_include_warnings

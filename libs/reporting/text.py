@@ -2,7 +2,7 @@
 
 from typing import Container
 
-from ..validation.constants import SEVERITY_ERROR, SEVERITY_WARNING
+from ..validation.constants import SEVERITIES, SEVERITY_ERROR, SEVERITY_WARNING
 from ..validation.suppress import muted_note
 
 
@@ -110,7 +110,7 @@ def _muted_count(issues):
     """Heading note counting a file's muted issues per severity; empty when none are muted."""
     muted = [issue.get("severity", SEVERITY_WARNING) for issue in issues if issue.get("muted")]
     parts = []
-    for sev in (SEVERITY_ERROR, SEVERITY_WARNING):
+    for sev in SEVERITIES:
         count = muted.count(sev)
         if count:
             parts.append(f"{count} muted {sev}{'s' if count != 1 else ''}")
@@ -120,7 +120,7 @@ def _muted_count(issues):
 def _describe_filters(hidden_severities, hide_include_warnings, hide_muted=False):
     """Describe the active filters, or return an empty string when none are active."""
     parts = []
-    for sev in (SEVERITY_ERROR, SEVERITY_WARNING):
+    for sev in SEVERITIES:
         if sev in hidden_severities:
             parts.append(f"{sev}s hidden")
     if hide_include_warnings:

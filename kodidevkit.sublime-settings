@@ -117,11 +117,12 @@
      * Controls which issues are shown inline after saving an XML file.
      * Experienced skinners can set this to "error" to hide warnings and info.
      *
-     * Values: "error", "warning"
+     * Values: "error", "warning", "hint"
      *   - "error":   Only show errors (broken brackets, invalid values)
      *   - "warning": Show errors + warnings (invalid tags, duplicate tags)
+     *   - "hint":    Also show hints (a tag that repeats its <default>)
      *
-     * Note: Full reports (Run Checks) always show all severities regardless.
+     * Note: Full reports (Run Checks) list every severity; hints start hidden behind their filter.
      */
     "phantom_severity_level": "warning",
 

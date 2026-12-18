@@ -30,7 +30,7 @@ def _report():
 
 def _count(txt):
     """Count the issue rows in the text report."""
-    return sum(1 for line in txt.splitlines() if line.strip().startswith(("ERROR ", "WARNING ")))
+    return sum(1 for line in txt.splitlines() if line.strip().startswith(("ERROR ", "WARNING ", "HINT ")))
 
 
 class TestExportFiltering(unittest.TestCase):
@@ -180,6 +180,45 @@ class TestMutedRows(unittest.TestCase):
         rows = provider.get_check_listitems("variable")
         self.assertNotIn("plain warning", [r["message"] for r in rows])
         self.assertEqual(len(rows), 3)
+
+
+def _hint_report():
+    """Report with one hint beside the error and warning rows."""
+    report = _report()
+    report["all_issues"]["XML Validation"].append(
+        {"file": "/skin/16x9/Home.xml", "line": 14, "message": "redundant tag", "severity": "hint"})
+    return report
+
+
+class TestHints(unittest.TestCase):
+    """Hint rows: counted apart, hidden by default in the HTML report, filtered in the export."""
+
+    def test_html_hides_hints_by_default_and_counts_them_apart(self):
+        """The hint filter starts off, with its own total, column, legend row and badge style."""
+        doc = _html(_hint_report()["all_issues"])
+        self.assertIn('const hiddenSeverities = new Set(["hint"]);', doc)
+        self.assertIn('class="sev-toggle" data-severity="hint"', doc)
+        self.assertIn("&#x2139; Hints (1)</button>", doc)
+        self.assertIn('<div class="stat-number stat-number-hint">1</div>', doc)
+        self.assertIn('<div class="stat-number stat-number-warning">2</div>', doc)
+        self.assertIn("<th>Hints</th>", doc)
+        self.assertIn("<strong>Hint</strong>", doc)
+        self.assertIn(".sev-badge.severity-hint", doc)
+
+    def test_html_without_hints_has_no_hint_controls(self):
+        """A report with no hint shows no hint button, total, column or legend row."""
+        doc = _html(_report()["all_issues"])
+        self.assertNotIn('data-severity="hint"', doc)
+        self.assertNotIn('class="stat-number stat-number-hint"', doc)
+        self.assertNotIn("<th>Hints</th>", doc)
+        self.assertNotIn("<strong>Hint</strong>", doc)
+
+    def test_text_export_hides_hints_when_asked(self):
+        """The export lists the hint, and drops it and says so when hints are hidden."""
+        self.assertEqual(_count(T.generate_text_report(_hint_report())), 5)
+        txt = T.generate_text_report(_hint_report(), hidden_severities={"hint"})
+        self.assertEqual(_count(txt), 4)
+        self.assertIn("hints hidden", txt)
 
 
 class TestHtmlRows(unittest.TestCase):

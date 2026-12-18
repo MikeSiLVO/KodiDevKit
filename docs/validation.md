@@ -7,7 +7,8 @@ KodiDevKit validates your skin at two levels: the XML check on save, and a full 
 | Level | Meaning | Examples |
 |-------|---------|----------|
 | **Error** | Must fix. Blocks Kodi repo submission or causes visible breakage. | Missing image, undefined include, BOM in file, empty action without `noop` |
-| **Warning** | Kodi handles it, but the code is wrong or sloppy. | Invalid tag (silently ignored by Kodi), a tag that repeats its `<default>` |
+| **Warning** | Kodi handles it, but the code is wrong or sloppy. | Invalid tag (silently ignored by Kodi), a case mismatch Textures.xbt hides |
+| **Hint** | Breaks nothing in Kodi, but may be a mistake. | A tag that repeats its `<default>`, an empty `<visible>`, a fontset `unicode` attribute |
 
 Unused variables and includes are errors, not warnings: the Kodi repo review process blocks PRs with dead definitions.
 
@@ -16,12 +17,12 @@ Unused variables and includes are errors, not warnings: the Kodi repo review pro
 KodiDevKit validates in two modes with different defaults:
 
 **On-save phantoms** appear inline after saving an XML file, controlled by [`auto_skin_check`](settings.md#validation) (default: `true`). They run the XML structure check against the saved file only, not the full-skin checks like unused variables or missing images. They are filtered:
-- `phantom_severity_level` controls the minimum severity shown (default: `warning`, showing both errors and warnings).
+- `phantom_severity_level` controls the minimum severity shown (default: `warning`, showing errors and warnings; `hint` adds hints).
 - `hide_include_warnings` (default: `true`) suppresses warnings that originate from include content, since an include may be valid in other contexts. Errors from includes are always shown. This is a plugin-wide setting; it also applies to the results view and the HTML report.
 - Phantoms show navigation links (Next Issue, Dismiss) and group multiple issues per line.
 
 **Full reports** (Command Palette: "KodiDevKit: Generate Validation Report") run all 10 checks across the entire skin: Variables, Includes, Maps, Labels, Fonts, IDs, Images, XML Validation, File Integrity and Kodi Repo. The report is saved in the skin's folder, or in [`validation_report_directory`](settings.md#validation) when set, and opens in the browser as an interactive HTML page with:
-- Toggle buttons for errors, warnings, and include-originated warnings. Errors and warnings show by default; include warnings start hidden, following `hide_include_warnings`.
+- Toggle buttons for errors, warnings, hints and include-originated warnings. Errors and warnings show by default; hints start hidden, with their count on the button, and include warnings follow `hide_include_warnings`.
 - Category sections (Variables, Includes, Labels, etc.) with issue counts and descriptions.
 - Clickable file paths that open the file in Sublime Text at the correct line.
 - Export to text that mirrors the active toggles.

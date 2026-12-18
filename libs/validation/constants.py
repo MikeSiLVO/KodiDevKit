@@ -197,6 +197,8 @@ CASE_INSENSITIVE_ENUMS = {"bool", "orientation", "tween", "easing", "aspect", "a
 SEVERITY_ERROR = "error"
 SEVERITY_WARNING = "warning"
 SEVERITY_HINT = "hint"
+# most severe first
+SEVERITIES = (SEVERITY_ERROR, SEVERITY_WARNING, SEVERITY_HINT)
 
 EMPTY_VISIBLE = "<visible> is empty, so Kodi always shows the control; remove it, or give it a condition"
 
@@ -218,6 +220,7 @@ __all__ = [
     'SEVERITY_ERROR',
     'SEVERITY_WARNING',
     'SEVERITY_HINT',
+    'SEVERITIES',
     'EMPTY_VISIBLE',
 ]
 
