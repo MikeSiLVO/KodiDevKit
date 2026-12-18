@@ -464,6 +464,10 @@ def is_runtime_placeholder(text):
 # Kodi 22 and newer get Skin Shortcuts 3 from the Kodi repo, older releases version 2
 SKINSHORTCUTS_3_SINCE_RELEASE = "piers"
 _NOT_IN_NAME = re.compile(r"[^\w.-]+")
+# a condition only tests and a name only defines; any other value can reach an include slot
+_TEMPLATE_VALUES = ".//text() | .//@*[name() != 'condition' and name() != 'name']"
+# $PROPERTY, $VAR, $INFO and kin hold a lookup name; only $INCLUDE and $IF hand on an include name
+_LOOKUP_MACRO = re.compile(r"\$(?!INCLUDE\[|IF\[)[A-Z]+\[[^\[\]]*\]")
 
 
 def skinshortcuts_mismatch(addon):
@@ -517,8 +521,7 @@ def unread_template_uses(addon, names):
     root = None if path in skinshortcuts_templates(addon) else _shortcuts_root(path)
     if root is None:
         return {}
-    texts = root.xpath(".//text() | .//@content | .//@include")
-    words = {word for text in texts if not is_runtime_placeholder(text) for word in _NOT_IN_NAME.split(text)}
+    words = _template_words(root)
     version = 3 if read == "templates.xml" else 2
     return dict.fromkeys(words & names, f"shortcuts/{unread} names it, but {addon.release_label(addon.api_version)} "
                                         f"gets Skin Shortcuts {version}, which reads {read} instead")
@@ -539,26 +542,21 @@ def _shortcuts_root(path):
     return get_root_from_file(path) if os.path.isfile(path) else None
 
 
+def _template_words(root):
+    """Whole words of the template's text and attributes, minus conditions, names and lookups."""
+    words = set()
+    for text in root.xpath(_TEMPLATE_VALUES):
+        # one pass per nesting level
+        while (bare := _LOOKUP_MACRO.sub(" ", text)) != text:
+            text = bare
+        words.update(_NOT_IN_NAME.split(text))
+    return words
+
+
 def find_includes_in_skinshortcuts_template(template_path, known_include_names):
-    """Known include names in the shortcuts template's text or content and include attributes."""
+    """Find known include names among the template's words, minus conditions, names and lookups."""
     root = _shortcuts_root(template_path)
-    if root is None:
-        return set()
-
-    referenced = set()
-    try:
-        for text in root.xpath(".//text()"):
-            stripped = text.strip()
-            if stripped and not is_runtime_placeholder(stripped):
-                referenced.update(name for name in known_include_names if name in stripped)
-        for attr in ("content", "include"):
-            values = (elem.get(attr, "") for elem in root.xpath(f".//*[@{attr}]"))
-            referenced.update(value for value in values
-                              if value and not is_runtime_placeholder(value) and value in known_include_names)
-    except Exception:
-        logger.exception("Error parsing SkinShortcuts template at %s", template_path)
-
-    return referenced
+    return set() if root is None else _template_words(root) & known_include_names
 
 
 _VAR_NAME = re.compile(r"\$(?:ESC)?VAR\[(.*?)\]", re.IGNORECASE)

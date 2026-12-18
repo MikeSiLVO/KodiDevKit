@@ -499,6 +499,18 @@ class TestIncludeValidation(ValidationTestCase):
     <include name="UnusedV3Include">
         <control type="label"><label>Not used</label></control>
     </include>
+    <include name="PresetInclude">
+        <control type="label"><label>Preset</label></control>
+    </include>
+    <include name="PropertyInclude">
+        <control type="label"><label>Property</label></control>
+    </include>
+    <include name="BranchInclude">
+        <control type="label"><label>Branch</label></control>
+    </include>
+    <include name="MarkerInclude">
+        <control type="label"><label>Marker</label></control>
+    </include>
 </includes>"""
         includes_path = os.path.join(self.test_dir, "16x9", "Includes.xml")
         with open(includes_path, "w", encoding="utf-8") as f:
@@ -524,8 +536,22 @@ class TestIncludeValidation(ValidationTestCase):
             </include>
             <skinshortcuts include="InfoPosterContent" condition="widgetArt=Poster" />
             <include content="$PROPERTY[artcontent]"/>
+            <include content="$PROPERTY[infocontent]"/>
+            <control type="group">$INCLUDE[MarkerInclude]</control>
+            <control type="label"><label>$PROPERTY[UnusedV3Include]</label></control>
         </controls>
     </template>
+    <presets>
+        <preset name="UnusedV3Include">
+            <values condition="UnusedV3Include" infocontent="PresetInclude" />
+            <values infocontent="$IF[$PROPERTY[wide] THEN BranchInclude ELSE PresetInclude]" />
+        </preset>
+    </presets>
+    <propertyGroups>
+        <propertyGroup name="art">
+            <property name="artcontent" value="PropertyInclude" />
+        </propertyGroup>
+    </propertyGroups>
 </templates>"""
         template_path = os.path.join(shortcuts_dir, "templates.xml")
         with open(template_path, "w", encoding="utf-8") as f:
@@ -544,6 +570,10 @@ class TestIncludeValidation(ValidationTestCase):
 
         poster_unused = [i for i in issues if "InfoPosterContent" in i.get("message", "") and "unused" in i.get("message", "").lower()]
         self.assertEqual(len(poster_unused), 0, "Should find includes in skinshortcuts include attribute")
+
+        unused = {i["subject"] for i in issues if i["rule"] == "includes.unused"}
+        self.assertFalse(unused & {"PresetInclude", "PropertyInclude", "BranchInclude", "MarkerInclude"},
+                         "Should find includes in property values and placeholders")
 
         truly_unused = [i for i in issues if "UnusedV3Include" in i.get("message", "") and "unused" in i.get("message", "").lower()]
         self.assertEqual(len(truly_unused), 1, "Should still flag actually unused includes")

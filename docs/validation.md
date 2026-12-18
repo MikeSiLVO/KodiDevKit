@@ -106,7 +106,7 @@ Checks `<include>Name</include>` and `<include content="Name">` references again
 
 **Runtime names:** References to `skinshortcuts-*`, `skinvariables-*` and `script-*-includes` are never reported as undefined, and neither is a missing `<include file="script-*-includes.xml">`. Add-ons write these at runtime.
 
-**SkinShortcuts template scanning:** Static `<include>` tags and `content`/`include` attributes in template files count as references.
+**SkinShortcuts template scanning:** An include name written as a whole word in the template, in text or in any attribute other than `condition` and `name`, counts as a reference. A name inside `$PROPERTY[...]`, `$VAR[...]` or another lookup does not.
 
 ### Maps
 

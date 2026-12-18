@@ -37,7 +37,7 @@ These references count as "used" (preventing false unused reports):
 
 - **`$VAR[Name]` / `$ESCVAR[Name]`** in text and attribute values of any file in `shortcuts/` marks the variable as used.
 - **`$MAP[...]`** in any file in `shortcuts/` marks the map as used.
-- **`<include>Name</include>`** tags and **`content="Name"` / `include="Name"` attributes** in the template marks the include as used.
+- An include name written as a whole word in the template, in text or in any attribute other than `condition` and `name`, marks the include as used. That covers `<include>Name</include>`, `content="Name"`, preset values, `<property value="Name">`, `$INCLUDE[Name]` and `$IF` branches. A name inside `$PROPERTY[...]`, `$VAR[...]` or another lookup does not count.
 
 ## What KodiDevKit skips
 
@@ -46,7 +46,7 @@ These are runtime placeholders that cannot be resolved statically:
 - **`$SKINSHORTCUTS[...]`**: Skin Shortcuts runtime values (menu labels, paths, etc.).
 - **`$PROPERTY[...]`**: Dynamic property values set at runtime.
 
-Any variable or include reference containing these placeholders is ignored during validation.
+A variable or include reference whose name holds one of these placeholders is not checked.
 
 ## Runtime include names
 
