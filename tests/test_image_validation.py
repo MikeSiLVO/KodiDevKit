@@ -116,6 +116,26 @@ class TestImageValidation(ValidationTestCase):
         self.assertEqual(rows, {("images.case-mismatch", "Includes.xml", 8, "cases/3d.png"),
                                 ("images.missing", "Home.xml", 3, "boxes/trailer.png")})
 
+    def test_variable_value_a_visible_over_the_texture_rules_out_is_skipped(self):
+        """A <visible> over the texture skips the values it rules out, unless the control fades."""
+        with open(os.path.join(self.test_dir, "media", "plain.png"), "wb") as f:
+            f.write(b"png")
+        with open(os.path.join(self.test_dir, "16x9", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write('<includes><variable name="Mag"><value condition="ListItem.IsParentFolder">gone</value>'
+                    '<value>plain</value></variable></includes>')
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write('<window><controls>\n'
+                    '<control type="group"><visible>Skin.HasSetting(x)</visible><visible>!ListItem.IsParentFolder</visible>\n'
+                    '<control type="image"><texture>$VAR[Mag].png</texture></control>\n'
+                    '</control>\n'
+                    '<control type="image"><texture>$VAR[Mag].png</texture></control>\n'
+                    '<control type="group"><animation effect="fade" end="0" time="200">Hidden</animation>'
+                    '<visible>!ListItem.IsParentFolder</visible>\n'
+                    '<control type="image"><texture>$VAR[Mag].png</texture></control>\n'
+                    '</control>\n</controls></window>')
+        rows = {(i["rule"], i["line"], i["subject"]) for i in self._build_checker().check() if i.get("file")}
+        self.assertEqual(rows, {("images.missing", 5, "gone.png"), ("images.missing", 7, "gone.png")})
+
     def test_file_outside_media_is_found_only_through_special_skin(self):
         """A file outside media/ is found through special://skin/; bare, it is a wrong path."""
         os.makedirs(os.path.join(self.test_dir, "backgrounds"))

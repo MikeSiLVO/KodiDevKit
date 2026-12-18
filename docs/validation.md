@@ -201,7 +201,7 @@ Validates image file references against files on disk.
 
 **Paths:** A bare path is looked up in `media/`. A `special://skin/` path starts at the skin folder and is read from disk only, never from `Textures.xbt`.
 
-**Variables:** An image path built with `$VAR[...]`, nested ones included, is checked for each value the variable can give. Values after the first one without a condition are never used and are not checked, and a value holding `$INFO[...]` or another runtime part is skipped. So is a nested value whose condition tests what a value passed over in the outer variable already tested. The issue points at the value or texture that writes the file name.
+**Variables:** An image path built with `$VAR[...]`, nested ones included, is checked for each value the variable can give. Values after the first one without a condition are never used and are not checked, and a value holding `$INFO[...]` or another runtime part is skipped. So is a nested value whose condition tests what a value passed over in the outer variable already tested, and a value whose condition a `<visible>` on the texture's control or a group around it rules out, unless that control has a Hidden or VisibleChange animation. The issue points at the value or texture that writes the file name.
 
 **Textures.xbt:** When `media/` holds only a `Textures.xbt`, `media/` references are checked against the images packed in it, without regard to case.
 

@@ -67,6 +67,7 @@ _VAR_BLOCK = re.compile(r"\$VAR\[([^\[\],]+)\]")
 # a value can name its own variable, and each nested $VAR multiplies the paths
 _MAX_VARIABLE_IMAGES = 256
 _MAX_VARIABLE_DEPTH = 8
+_ITEM_SCOPES = frozenset({"itemlayout", "focusedlayout", "content", "item"})
 
 def is_custom_window_file(name):
     """True for a file straight in the xml folder named custom*, which Kodi loads as a window."""
@@ -223,6 +224,52 @@ def _is_static_image(image_path):
     return not any(marker in low for marker in _RUNTIME_IMAGE_MARKERS)
 
 
+def _normalized(condition):
+    """The condition lowercased with its whitespace dropped, for exact comparison."""
+    return "".join(condition.split()).lower()
+
+
+def _and_terms(condition):
+    """Normalized top-level + terms of the condition; none when it has a top-level |."""
+    terms, depth, start = [], 0, 0
+    for index, char in enumerate(condition):
+        if char in "[(":
+            depth += 1
+        elif char in "])":
+            depth -= 1
+        elif depth == 0 and char == "|":
+            return []
+        elif depth == 0 and char == "+":
+            terms.append(condition[start:index])
+            start = index + 1
+    terms.append(condition[start:])
+    return [_normalized(term) for term in terms if term.strip()]
+
+
+def _animates_out(control):
+    """True when the control has a Hidden or VisibleChange animation; it draws while one plays."""
+    for anim in control.iterfind("animation"):
+        # the type is the text, or the type attribute of an animation with <effect> children
+        kind = anim.get("type") if anim.find("effect") is not None else anim.text
+        if (kind or "").strip().lower() in ("hidden", "visiblechange"):
+            return True
+    return False
+
+
+def _false_where_drawn(node):
+    """Conditions false wherever the node draws: negated terms of <visible>s hiding it at once."""
+    false = set()
+    for ancestor in node.iterancestors():
+        # inside a layout or content item, ListItem reads another item than the controls around it
+        if ancestor.tag in _ITEM_SCOPES:
+            break
+        if ancestor.tag != "control" or _animates_out(ancestor):
+            continue
+        for visible in ancestor.iterfind("visible"):
+            false.update(term[1:] if term.startswith("!") else "!" + term for term in _and_terms(visible.text or ""))
+    return frozenset(false)
+
+
 def _kept_values(variable):
     """Each <value> Kodi keeps for the variable: up to and with the first unconditional one."""
     for value in variable.iterfind("value"):
@@ -244,7 +291,7 @@ def _condition_subjects(condition):
     return subjects
 
 
-def _variable_images(text, variables, owner=None, depth=0, ruled_out=frozenset()):
+def _variable_images(text, variables, owner=None, depth=0, ruled_out=frozenset(), false_here=frozenset()):
     """Yield (path, use) per image the $VARs give; use: the value naming the file, else None."""
     matches = list(_VAR_BLOCK.finditer(text))
     if not matches:
@@ -259,26 +306,27 @@ def _variable_images(text, variables, owner=None, depth=0, ruled_out=frozenset()
         return
     head, tail = text[:match.start()], text[match.end():]
     node, file_path = variables[match.group(1)]
-    for value, picked, passed in _reachable_values(node, ruled_out):
+    for value, picked, passed in _reachable_values(node, ruled_out, false_here):
         use = owner if tail else {'file': file_path, 'line': value.sourceline or 0, 'tag': 'value'}
-        yield from _variable_images(head + picked + tail, variables, use, depth + 1, ruled_out | passed)
+        yield from _variable_images(head + picked + tail, variables, use, depth + 1, ruled_out | passed, false_here)
 
 
-def _reachable_values(variable, ruled_out):
-    """Yield (value, text, what values before it test) per kept value not empty or ruled out."""
+def _reachable_values(variable, ruled_out, false_here):
+    """Yield (value, text, what earlier values test) per kept value that can draw here."""
     passed = set()
     for value in _kept_values(variable):
-        own = _condition_subjects(value.get("condition") or "")
+        condition = value.get("condition") or ""
+        own = _condition_subjects(condition)
         text = (value.text or "").strip()
         # empty gives an empty texture; one testing what an earlier pick ruled out may never pair
-        if text and not own & ruled_out:
+        if text and not own & ruled_out and _normalized(condition) not in false_here:
             yield value, text, frozenset(passed)
         passed |= own
 
 
-def _add_variable_images(refs, text, uses, variables):
+def _add_variable_images(refs, text, uses, variables, false_here):
     """Add each $VAR path, capped, at the value naming the file, else at the texture's usages."""
-    for path, owner in islice(_variable_images(text, variables), _MAX_VARIABLE_IMAGES):
+    for path, owner in islice(_variable_images(text, variables, false_here=false_here), _MAX_VARIABLE_IMAGES):
         known = refs.setdefault(path, [])
         for entry in [owner] if owner else uses:
             if entry not in known:
@@ -722,7 +770,7 @@ class SkinIndex:
                 if attr:
                     entry['attr'] = attr
                 if "$VAR[" in image_path:
-                    with_variables.setdefault(image_path, []).append(entry)
+                    with_variables.setdefault((image_path, _false_where_drawn(node)), []).append(entry)
                 elif _is_static_image(image_path):
                     refs.setdefault(image_path, []).append(entry)
 
@@ -730,8 +778,9 @@ class SkinIndex:
         """Index the $VAR texture paths of each folder, resolved against that folder's variables."""
         variable_map = getattr(self.skin, 'variable_map', None) or {}
         for folder, texts in index['images_via_variables'].items():
-            for text, uses in texts.items():
-                _add_variable_images(index['images_referenced'][folder], text, uses, variable_map.get(folder, {}))
+            for (text, false_here), uses in texts.items():
+                refs, variables = index['images_referenced'][folder], variable_map.get(folder, {})
+                _add_variable_images(refs, text, uses, variables, false_here)
 
     def _check_image_files(self, index, progress_callback=None):
         """Check referenced images and texture bundles on disk so image validation needs no I/O."""
