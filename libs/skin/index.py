@@ -7,10 +7,12 @@ import re
 import time
 import logging
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from itertools import islice
 
 from ..utils.files import read_xbt_names
 from ..utils.xml import get_params, get_root_from_file, tree_needs_expansion
-from ..utils.expressions import PARAM_PATTERN, is_dynamic_expression
+from ..utils.expressions import PARAM_PATTERN, is_dynamic_expression, split_top_level_commas
+from ..utils.infobool import operands, split_info
 from ..utils.validation import normalize_control_id, skinshortcuts_files, stage_progress
 from ..validation.constants import CONTROL_ACTION_TAGS, TEXTURE_TAGS, WINDOW_ACTION_TAGS
 
@@ -61,6 +63,10 @@ _TEXTURE_ONLY_ATTRS = ('fallback', 'texture', 'thumb', 'icon')
 _IMAGE_ATTR_TAGS = ('texture', 'icon', 'thumb', 'bordertexture')
 _RUNTIME_IMAGE_MARKERS = ('$info[', '$var[', '$escinfo[', '$escvar[', '$param[', '$addon[', '$localize[',
                           '$number[')
+_VAR_BLOCK = re.compile(r"\$VAR\[([^\[\],]+)\]")
+# a value can name its own variable, and each nested $VAR multiplies the paths
+_MAX_VARIABLE_IMAGES = 256
+_MAX_VARIABLE_DEPTH = 8
 
 def is_custom_window_file(name):
     """True for a file straight in the xml folder named custom*, which Kodi loads as a window."""
@@ -217,6 +223,68 @@ def _is_static_image(image_path):
     return not any(marker in low for marker in _RUNTIME_IMAGE_MARKERS)
 
 
+def _kept_values(variable):
+    """Each <value> Kodi keeps for the variable: up to and with the first unconditional one."""
+    for value in variable.iterfind("value"):
+        yield value
+        if not (value.get("condition") or "").strip():
+            return
+
+
+def _condition_subjects(condition):
+    """What the condition tests: each String or Integer test's first argument, else each operand."""
+    subjects = set()
+    for operand in operands(condition):
+        parts = split_info(operand)
+        if len(parts) == 2 and parts[0][0] in ("string", "integer") and parts[1][1]:
+            operand = split_top_level_commas(parts[1][1])[0]
+        # a $-prefixed operand is a macro keyword, such as the $EXP of $EXP[name], not what it tests
+        if not operand.startswith("$"):
+            subjects.add(operand.lower())
+    return subjects
+
+
+def _variable_images(text, variables, owner=None, depth=0, ruled_out=frozenset()):
+    """Yield (path, use) per image the $VARs give; use: the value naming the file, else None."""
+    matches = list(_VAR_BLOCK.finditer(text))
+    if not matches:
+        if _is_static_image(text):
+            yield text, owner
+        return
+    # any other runtime part leaves every combination unknown
+    if "$" in _VAR_BLOCK.sub("", text):
+        return
+    match = matches[-1]
+    if depth == _MAX_VARIABLE_DEPTH or match.group(1) not in variables:
+        return
+    head, tail = text[:match.start()], text[match.end():]
+    node, file_path = variables[match.group(1)]
+    for value, picked, passed in _reachable_values(node, ruled_out):
+        use = owner if tail else {'file': file_path, 'line': value.sourceline or 0, 'tag': 'value'}
+        yield from _variable_images(head + picked + tail, variables, use, depth + 1, ruled_out | passed)
+
+
+def _reachable_values(variable, ruled_out):
+    """Yield (value, text, what values before it test) per kept value not empty or ruled out."""
+    passed = set()
+    for value in _kept_values(variable):
+        own = _condition_subjects(value.get("condition") or "")
+        text = (value.text or "").strip()
+        # empty gives an empty texture; one testing what an earlier pick ruled out may never pair
+        if text and not own & ruled_out:
+            yield value, text, frozenset(passed)
+        passed |= own
+
+
+def _add_variable_images(refs, text, uses, variables):
+    """Add each $VAR path, capped, at the value naming the file, else at the texture's usages."""
+    for path, owner in islice(_variable_images(text, variables), _MAX_VARIABLE_IMAGES):
+        known = refs.setdefault(path, [])
+        for entry in [owner] if owner else uses:
+            if entry not in known:
+                known.append(entry)
+
+
 def _skin_relative(image_path):
     """Image reference as a path within the skin folder; None for a full path outside it."""
     v = (image_path or "").strip().replace("\\", "/")
@@ -370,6 +438,7 @@ class SkinIndex:
             progress_callback(f"Index built successfully ({file_count} files processed)")
         logger.info("OK: Validation index built successfully (%d files + includes processed)", file_count)
         self._index_font_xml_labels(index)
+        self._index_variable_images(index)
         self._check_image_files(index, progress_callback)
         return index
 
@@ -397,6 +466,7 @@ class SkinIndex:
                               for folder in folders},
             'variables_defined': self._variables_defined(),
             'images_referenced': {folder: {} for folder in folders},
+            'images_via_variables': {folder: {} for folder in folders},
             'builtin_controls': getattr(self.skin, 'builtin_controls', {}),
             'builtin_ranges': getattr(self.skin, 'builtin_ranges', {}),
             'builtin_filename_map': getattr(self.skin, 'builtin_filename_map', {}),
@@ -488,6 +558,7 @@ class SkinIndex:
         if 'view_ids' in results:
             index['view_ids'][folder].update(results['view_ids'])
         _extend_usages(index['images_referenced'][folder], results.get('images_referenced', {}).get(folder, {}))
+        _extend_usages(index['images_via_variables'][folder], results.get('images_via_variables', {}).get(folder, {}))
 
     def _expand_window_ids(self, index, progress_callback):
         """Expand every window's ids with its includes spliced, one window at a time."""
@@ -642,16 +713,25 @@ class SkinIndex:
                 })
 
     def _extract_images_from_xml(self, root, path, folder, index):
-        """Extract static image paths from texture tags and image attributes into the index."""
+        """Extract the static and $VAR image paths that texture tags and image attributes name."""
         refs = index.setdefault('images_referenced', {}).setdefault(folder, {})
+        with_variables = index.setdefault('images_via_variables', {}).setdefault(folder, {})
         for node in root.iter():
             for image_path, attr in _image_refs(node):
-                if not _is_static_image(image_path):
-                    continue
                 entry = {'file': path, 'line': getattr(node, 'sourceline', 0) or 0, 'tag': node.tag}
                 if attr:
                     entry['attr'] = attr
-                refs.setdefault(image_path, []).append(entry)
+                if "$VAR[" in image_path:
+                    with_variables.setdefault(image_path, []).append(entry)
+                elif _is_static_image(image_path):
+                    refs.setdefault(image_path, []).append(entry)
+
+    def _index_variable_images(self, index):
+        """Index the $VAR texture paths of each folder, resolved against that folder's variables."""
+        variable_map = getattr(self.skin, 'variable_map', None) or {}
+        for folder, texts in index['images_via_variables'].items():
+            for text, uses in texts.items():
+                _add_variable_images(index['images_referenced'][folder], text, uses, variable_map.get(folder, {}))
 
     def _check_image_files(self, index, progress_callback=None):
         """Check referenced images and texture bundles on disk so image validation needs no I/O."""

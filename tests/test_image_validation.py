@@ -78,6 +78,44 @@ class TestImageValidation(ValidationTestCase):
         self.assertEqual(messages, ["'-' is not an empty texture in Kodi; leave the value empty",
                                     "'noop' is not an empty texture in Kodi; leave the value empty"])
 
+    def test_variable_images_report_where_the_file_name_is_written(self):
+        """Each reachable $VAR value is checked as a path, at the value or texture naming it."""
+        for rel in ("cases/3D.png", "cases/plain.png", "boxes/trailers.png", "hdr.png"):
+            os.makedirs(os.path.join(self.test_dir, "media", os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(self.test_dir, "media", rel), "wb") as f:
+                f.write(b"png")
+        includes = ['<includes>',
+                    '<variable name="Case">',
+                    '<value condition="String.IsEmpty(ListItem.Label)">cases/$VAR[Flag]</value>',
+                    '<value>cases/plain.png</value>',
+                    '<value condition="true">never.png</value>',
+                    '</variable>',
+                    '<variable name="Flag">',
+                    '<value condition="ListItem.IsStereoscopic">3d.png</value>',
+                    '<value condition="ListItem.IsCollection">$INFO[ListItem.Label].png</value>',
+                    '<value/>',
+                    '</variable>',
+                    '<variable name="Dir"><value>boxes/</value></variable>',
+                    '<variable name="Wrap">',
+                    '<value condition="!String.IsEmpty(ListItem.HdrType)">hdr.png</value>',
+                    '<value>$VAR[Hdr]p.png</value>',
+                    '</variable>',
+                    '<variable name="Hdr">',
+                    '<value condition="String.Contains(ListItem.HdrType,dolby)">dolby</value>',
+                    '<value>$INFO[ListItem.VideoResolution]</value>',
+                    '</variable>',
+                    '</includes>']
+        with open(os.path.join(self.test_dir, "16x9", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write("\n".join(includes))
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write('<window><controls>\n<control type="image"><texture>$VAR[Case]</texture></control>\n'
+                    '<control type="image"><texture>$VAR[Dir]trailer.png</texture></control>\n'
+                    '<control type="image"><texture>$VAR[Wrap]</texture></control>\n</controls></window>')
+        rows = {(i["rule"], os.path.basename(i["file"]), i["line"], i["subject"])
+                for i in self._build_checker().check() if i.get("file")}
+        self.assertEqual(rows, {("images.case-mismatch", "Includes.xml", 8, "cases/3d.png"),
+                                ("images.missing", "Home.xml", 3, "boxes/trailer.png")})
+
     def test_file_outside_media_is_found_only_through_special_skin(self):
         """A file outside media/ is found through special://skin/; bare, it is a wrong path."""
         os.makedirs(os.path.join(self.test_dir, "backgrounds"))
