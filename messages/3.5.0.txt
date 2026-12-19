@@ -1,0 +1,33 @@
+  KodiDevKit 3.5.0
+  =================
+
+  New
+  ---
+  - Hints: a third severity for findings that break nothing in Kodi but may
+    be a mistake. A tag repeating its <default>, an empty <visible> and a
+    fontset unicode attribute are hints. The report counts them apart and
+    starts them hidden; set phantom_severity_level to "hint" to see them
+    on save.
+  - Kodi 23 (Q) as a release in development; releases are named by number
+    and codename.
+  - Image paths a texture builds from $VAR values are checked.
+  - The Skin Shortcuts version a skin's Kodi release installs is checked
+    against the skin's shortcuts files and import.
+  - A Kodi repo check that xbmc.gui is at least the release's version.
+  - A fractional font size is a warning.
+
+  Fewer false reports
+  -------------------
+  - Include names given anywhere in a Skin Shortcuts template, such as a
+    preset value, count as used.
+  - An image file name an action of the same item picks is not reported as
+    untranslated.
+  - $LOCALIZE and $NUMBER image paths, and the default folder's
+    Includes.xml in any letter case.
+
+  Changes
+  -------
+  - An unused include says why a use of it does not count.
+  - The finding for a tag an include already sets says to put the
+    override above the include.
+  - A failed Kodi VFS listing shows a dialog.
