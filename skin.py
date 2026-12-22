@@ -13,7 +13,6 @@ import sublime
 import sublime_plugin
 
 from .libs.infoprovider.provider import INFOS
-from .libs.utils.files import get_addons
 from .libs.sublime.view import get_node_content
 from .libs.utils.decorators import run_async
 
@@ -736,15 +735,15 @@ class KodidevkitShowDependenciesCommand(sublime_plugin.WindowCommand):
         """True when an add-on is loaded."""
         return bool(INFOS.addon)
 
+    @run_async
     def run(self):
         """List the Kodi repo's add-ons for this release, with their versions."""
-        addon = INFOS.addon
-        if not addon:
-            return None
-        api_version = getattr(addon, "api_version", None)
-        if not api_version:
-            return None
-        addons = get_addons(api_version)
+        if not INFOS.addon:
+            return
+        addons = INFOS.download_versions()
+        if addons is None:
+            sublime.error_message("The Kodi repo's add-on list could not be downloaded.")
+            return
         self.ids = list(addons.keys())
         items = [[aid, addons[aid]] for aid in self.ids]
         self.window.show_quick_panel(

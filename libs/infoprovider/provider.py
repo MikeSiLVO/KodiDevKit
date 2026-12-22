@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 from .loader import LoaderMixin
 from .tooltips import TooltipMixin
 from .navigation import NavigationMixin
 from .checker import CheckerMixin
+from ..addon.repository import list_path, read_versions, refresh_list
 from ..validation.constants import SEVERITY_ERROR
 
 if TYPE_CHECKING:
@@ -43,6 +45,24 @@ class InfoProvider(LoaderMixin, TooltipMixin, NavigationMixin, CheckerMixin):
             return rows
         return [r for r in rows
                 if not (r.get("include_name") and r.get("severity") != SEVERITY_ERROR)]
+
+    def repo_versions(self) -> dict[str, str] | None:
+        """Version of each add-on in the release's repo; None if off or, with a notice, no list."""
+        if not self.addon or not self.settings.get("repo_import_check"):
+            return None
+        versions = self.download_versions()
+        if versions is None:
+            self.addon.add_notice(f"The add-on list for {self.addon.release_label(self.addon.api_version)} could "
+                                  f"not be downloaded, so the skin's imports were not checked against it")
+        return versions
+
+    def download_versions(self) -> dict[str, str] | None:
+        """Download the release's add-on list, daily at most; its versions, None with no list."""
+        import sublime
+
+        folder = os.path.join(sublime.cache_path(), "KodiDevKit", "repo")
+        refresh_list(folder, self.addon.api_version)
+        return read_versions(list_path(folder, self.addon.api_version))
 
 
 INFOS = InfoProvider()

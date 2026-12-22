@@ -338,8 +338,12 @@ class CheckerMixin:
         if not self.addon:
             return []
 
-        checker = ValidationRepo(self.addon)
+        checker = ValidationRepo(self.addon, self.repo_versions())
         return self._reported("Kodi Repo", checker.check(progress_callback=progress_callback))
+
+    def repo_versions(self) -> dict[str, str] | None:
+        """Version of each add-on in the release's repo; None here, a front end supplies it."""
+        return None
 
     def check_file_integrity(self, progress_callback=None):
         """Check the skin's files for BOMs, line endings, 16-bit PNGs, broken strings, bad types."""

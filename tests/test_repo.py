@@ -1,17 +1,25 @@
 """Kodi repo rules from kodi-addon-checker, reported as labeled warnings."""
 
+import gzip
+import io
 import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 import zlib
+from contextlib import nullcontext
+from unittest import mock
+from urllib.error import URLError
 
 package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if package_dir not in sys.path:
     sys.path.insert(0, package_dir)
 
+from libs.addon import repository
 from libs.infoprovider.provider import InfoProvider
+from libs.validation.repo import ValidationRepo
 
 
 def _png(width, height):
@@ -34,6 +42,24 @@ def _solid_png(width, height, alpha=255, color=6):
 
 
 GOOD_PO = 'msgid ""\nmsgstr ""\n\nmsgctxt "#31000"\nmsgid "a"\nmsgstr ""\n'
+
+
+def _addon_list(**versions):
+    """Mirror reply holding a gzipped list of the add-ons at the versions given."""
+    rows = "".join(f'<addon id="{name}" version="{version}"/>' for name, version in versions.items())
+    return io.BytesIO(gzip.compress(f"<addons>{rows}</addons>".encode()))
+
+
+class _CutOff(io.RawIOBase):
+    """Mirror reply that ends early."""
+
+    def __init__(self, data):
+        self.data = data
+
+    def read(self, size=-1):
+        """Read all that arrived at once, then nothing."""
+        data, self.data = self.data, b""
+        return data
 
 
 class TestRepo(unittest.TestCase):
@@ -107,6 +133,27 @@ class TestRepo(unittest.TestCase):
         self._addon(gui="5.18.0")
         self.assertEqual(self._messages({"kodi_release": "piers"}), [])
         self.assertEqual(self._messages({"kodi_release": "q"}), [])
+
+    def test_imports_the_repo_lacks(self):
+        """A needed import the repo lacks, or holds only older, is reported; the rest pass."""
+        self._addon()
+        with open(os.path.join(self.path, "addon.xml"), encoding="utf-8") as f:
+            text = f.read()
+        self._write("addon.xml", text.replace("</requires>", "\n".join([
+            "", '<import addon="script.held" version="2.0.0"/>', '<import addon="script.newer" version="2.1.0"/>',
+            '<import addon="script.beta" version="2.0.0"/>', '<import addon="script.gone" version="1.0.0"/>',
+            '<import addon="script.extra" version="1.0.0" optional="true"/>', '<import addon="kodi.resource" version="1.0.0"/>',
+            '<import addon="script.unversioned"/>', "</requires>"])))
+        provider = InfoProvider()
+        provider.init_addon(self.path)
+        held = {"script.held": "2.0.0+matrix.1", "script.newer": "2.0.9", "script.beta": "2.0.0~beta3",
+                "script.unversioned": "0.1"}
+        rows = ValidationRepo(provider.addon, held).check()
+        self.assertEqual([(r["rule"], r["subject"], r["line"]) for r in rows],
+                         [("repo.import-too-new", "script.newer", 4), ("repo.import-too-new", "script.beta", 5),
+                          ("repo.import-missing", "script.gone", 6)])
+        self.assertIn("script.newer 2.1.0 is imported, but the repo for Kodi 22 (Piers) holds 2.0.9", rows[0]["message"])
+        self.assertEqual(ValidationRepo(provider.addon).check(), [])
 
     def test_addon_xml_rules(self):
         self._addon(version="1.0", news="x" * 1501, addon_id="skin.other")
@@ -254,6 +301,61 @@ class TestRepo(unittest.TestCase):
         self._write("media/Textures.xbt", b"XBTF")
         self.assertEqual(self._messages(), ["Kodi repo: media/logo.psd has a file ending the add-on checker does not whitelist, "
                                             "so a repo PR gets a warning for it"])
+
+
+class TestAddonList(unittest.TestCase):
+    """Reading and refreshing a release's add-on list."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.folder = os.path.join(self.temp_dir.name, "repo")
+        self.path = repository.list_path(self.folder, "piers")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _refresh(self, reply):
+        """Refresh the list, expecting a warning if the mirror fails; how often it was asked."""
+        with mock.patch.object(repository, "urlopen", side_effect=[reply]) as asked, \
+                self.assertLogs(repository.logger, "WARNING") if not isinstance(reply, io.BytesIO) else nullcontext():
+            repository.refresh_list(self.folder, "piers")
+        return asked.call_count
+
+    def test_version_order(self):
+        """Versions sort by number, ~ below the end and any other suffix above it."""
+        ordered = ["", "0.0.1~", "0.3", "0.3c", "1.0~beta2", "1.0~beta10", "1.0", "1.0+matrix.1", "1.0.0", "1.2", "1.10",
+                   "2026.4.9", "1:0.1"]
+        self.assertEqual(sorted(reversed(ordered), key=repository.version_key), ordered)
+        self.assertEqual(repository.version_key("1.0-R1"), repository.version_key("1.0-r1"))
+
+    def test_highest_copy_wins(self):
+        """An add-on listed twice gives its highest version, whichever comes first."""
+        self.assertEqual(self._refresh(_addon_list(a="1.10", b="2.0")), 1)
+        self.assertEqual(repository.read_versions(self.path), {"a": "1.10", "b": "2.0"})
+        with gzip.open(self.path, "wb") as f:
+            f.write(b'<addons><addon id="a" version="1.10"/><addon id="a" version="1.9"/></addons>')
+        self.assertEqual(repository.read_versions(self.path), {"a": "1.10"})
+
+    def test_refresh_only_when_old(self):
+        """A list under a day old is kept; an older one is replaced."""
+        self._refresh(_addon_list(a="1.0"))
+        self.assertEqual(self._refresh(_addon_list(a="2.0")), 0)
+        self.assertEqual(repository.read_versions(self.path), {"a": "1.0"})
+        old = time.time() - repository.MAX_AGE - 1
+        os.utime(self.path, (old, old))
+        self.assertEqual(self._refresh(_addon_list(a="2.0")), 1)
+        self.assertEqual(repository.read_versions(self.path), {"a": "2.0"})
+
+    def test_failed_download_keeps_the_old_list(self):
+        """No connection or a cut-off download leaves the old list; with none there is nothing."""
+        self._refresh(URLError("offline"))
+        self.assertIsNone(repository.read_versions(self.path))
+        self._refresh(_addon_list(a="1.0"))
+        old = time.time() - repository.MAX_AGE - 1
+        os.utime(self.path, (old, old))
+        for reply in (URLError("offline"), _CutOff(_addon_list(a="2.0").getvalue()[:-12])):
+            self._refresh(reply)
+            self.assertEqual(repository.read_versions(self.path), {"a": "1.0"})
 
 
 if __name__ == "__main__":

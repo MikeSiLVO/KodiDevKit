@@ -10,6 +10,7 @@ import re
 from lxml import etree as ET
 from lxml.etree import XMLSchema
 
+from ..addon.repository import version_key
 from ..polib.polib import pofile
 from ..utils.images import get_image_info, has_transparent_pixels
 from ..utils.xml import PARSER
@@ -55,8 +56,9 @@ KNOWN_POINTS = {
 class ValidationRepo:
     """Checker for addon.xml, artwork, language files and file types by the Kodi repo's rules."""
 
-    def __init__(self, addon):
+    def __init__(self, addon, versions=None):
         self.addon = addon
+        self.versions = versions
         self.issues = []
 
     def _add(self, rel, line, rule, message, subject=""):
@@ -80,6 +82,7 @@ class ValidationRepo:
             self._check_artwork(root)
             if root.find("extension[@point='xbmc.gui.skin']") is not None:
                 self._check_skin_artwork(root)
+                self._check_imports(root)
         self._check_languages()
         for folder in nested_addons(self.addon.path):
             self._add(folder, 0, "repo.nested-addon", f"{folder} is a separate add-on inside this one. The Kodi repo takes one "
@@ -145,6 +148,25 @@ class ValidationRepo:
             self._add("addon.xml", node.sourceline, "repo.gui-below-release", f"xbmc.gui {version} loads on {name}, but "
                                                     f"a skin submitted for it has to import the "
                                                     f"{release['gui_version']} it ships")
+
+    def _check_imports(self, root):
+        """Check the release's repo holds each add-on the skin needs, at its version or newer."""
+        if self.versions is None:
+            return
+        name = self.addon.release_label(self.addon.api_version)
+        for node in root.findall("requires/import"):
+            addon, version = node.get("addon") or "", node.get("version") or ""
+            # xbmc.* and kodi.* come with Kodi itself
+            if not addon or addon.startswith(("xbmc.", "kodi.")) or node.get("optional") == "true":
+                continue
+            held = self.versions.get(addon)
+            if held is None:
+                self._add("addon.xml", node.sourceline, "repo.import-missing",
+                          f"{addon} is not in the repo for {name}, so the skin cannot be submitted until it is", addon)
+            elif version_key(held) < version_key(version):
+                self._add("addon.xml", node.sourceline, "repo.import-too-new",
+                          f"{addon} {version} is imported, but the repo for {name} holds {held}, "
+                          f"so the skin cannot be installed from it", addon)
 
     def _validate(self, element, schema_name):
         """Validate against a schema, reporting each error at the addon.xml line it names."""

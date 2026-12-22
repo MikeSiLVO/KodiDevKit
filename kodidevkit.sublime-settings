@@ -146,6 +146,15 @@
     "kodi_release": "",
 
     /*
+     * Check the skin's imports against the Kodi repo
+     *
+     * When true, the Kodi Repo check reports an add-on the skin imports that the repo of the
+     * release checked does not hold, or holds only in an older version. Needs access to
+     * mirrors.kodi.tv.
+     */
+    "repo_import_check": true,
+
+    /*
      * Exclude paths from XML validation
      *
      * List of folder or file names XML validation skips, on save and in reports.

@@ -43,6 +43,7 @@ Configure the connection to Kodi's JSON-RPC interface. Enable it in Kodi under S
 | `phantom_severity_level` | string | `"warning"` | Minimum severity for on-save phantoms. Values: `"error"`, `"warning"`, `"hint"`. Full reports list every severity. |
 | `hide_include_warnings` | bool | `true` | Hide warnings that originate from include content, everywhere: on-save phantoms, the validation results view, and the HTML report's initial state. Errors from includes are always shown, and `Defaults.xml` issues are reported at their source (not treated as include warnings). Set `false` to show them. |
 | `kodi_release` | string | `""` | Release to validate against: `"omega"` (Kodi 21), `"piers"` (Kodi 22) or `"q"` (Kodi 23, in development). Empty uses the release the skin's `xbmc.gui` import names, or `"piers"` when it names none. An unknown value is reported and ignored. |
+| `repo_import_check` | bool | `true` | Report an add-on the skin imports that the Kodi repo of the release checked does not hold, or holds only in an older version. Needs access to mirrors.kodi.tv. |
 | `validation_exclude` | list | `["shortcuts"]` | Folder or file names XML Validation skips, on save and in the report. Matches any path component, so `"shortcuts"` skips any file inside a `shortcuts/` folder. |
 | `validation_report_directory` | string | `""` | Folder for the HTML validation report. Empty writes `validation_report.html` into the skin's folder, replaced on each run. A folder given here holds one `<skin>_validation_report.html` per skin. |
 

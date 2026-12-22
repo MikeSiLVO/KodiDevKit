@@ -1,4 +1,4 @@
-"""File helpers: line endings, BOMs, zipping an addon, fetching the Kodi addon list."""
+"""File helpers: line endings, BOMs, zipping an addon, finding files by path or name."""
 
 from __future__ import annotations
 
@@ -6,13 +6,8 @@ import codecs
 import logging
 import os
 import re
-import time
 import zipfile
 from typing import Optional
-from urllib.request import urlopen
-from lxml import etree as ET
-
-from .xml import PARSER
 
 logger = logging.getLogger(__name__)
 if not logger.handlers:
@@ -157,36 +152,3 @@ def miscased_name(folder: str, name: str) -> Optional[str]:
         if entry != name and entry.casefold() == name.casefold():
             return entry
     return None
-
-
-def get_addons(reponame: str, *, timeout: int = 15, max_retries: int = 3) -> dict[str, str]:
-    """Get {addon id: version} from the Kodi mirror, retrying with backoff; empty when it fails."""
-    repo_url = f"https://mirrors.kodi.tv/addons/{reponame}/addons.xml"
-    logger.info("Downloading %s addon list", reponame)
-
-    backoff = [0.5, 1.0, 2.0]
-    for attempt in range(max_retries):
-        try:
-            with urlopen(repo_url, timeout=timeout) as resp:
-                root = ET.parse(resp, parser=PARSER)
-            addons = {item.get("id"): item.get("version") for item in root.iter("addon")}
-            return addons
-        except Exception as e:
-            wait = backoff[attempt] if attempt < len(backoff) else backoff[-1]
-            logger.warning(
-                "Attempt %d/%d failed fetching %s: %s; retrying in %.2fs",
-                attempt + 1,
-                max_retries,
-                repo_url,
-                e,
-                wait,
-            )
-            time.sleep(wait)
-
-    logger.error(
-        "Failed to download addons.xml from %s after %d attempts",
-        repo_url,
-        max_retries,
-        exc_info=True,
-    )
-    return {}
