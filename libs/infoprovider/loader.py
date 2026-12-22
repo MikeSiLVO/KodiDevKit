@@ -11,6 +11,7 @@ from lxml import etree as ET
 from ..utils.infobool import info_name_sets
 from ..utils.xml import PARSER, get_root_from_file
 from ..addon.addon import Addon
+from ..addon.repository import list_path, read_versions, refresh_list
 from ..kodi.jsonrpc import kodi
 from .checker import template_maps
 
@@ -143,4 +144,12 @@ class LoaderMixin:
         self.settings = settings
         self.kodi_path = settings.get("kodi_path")
         logger.info("kodi path: %s", self.kodi_path)
+
+    def download_versions(self) -> dict[str, str] | None:
+        """Download the release's add-on list, daily at most; its versions, None with no list."""
+        import sublime
+
+        folder = os.path.join(sublime.cache_path(), "KodiDevKit", "repo")
+        refresh_list(folder, self.addon.api_version)
+        return read_versions(list_path(folder, self.addon.api_version))
 
