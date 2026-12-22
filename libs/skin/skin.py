@@ -123,7 +123,6 @@ class Skin(Addon):
     """A Kodi skin: includes, colors, fonts, and resolved windows."""
 
     LANG_START_ID = 31000
-    LANG_OFFSET = 0
 
     def __init__(self, *args, **kwargs):
         self._resolver: SkinResolution | None = None

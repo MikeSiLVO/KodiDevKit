@@ -14,3 +14,5 @@ data/**/*.xml text eol=lf
 data/**/*.po text eol=lf
 data/**/*.json text eol=lf
 scripts/refresh.py text eol=lf
+
+libs/polib/** linguist-vendored

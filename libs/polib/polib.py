@@ -1440,8 +1440,8 @@ class _POFileParser(object):
                 raise IOError('Syntax error in po file %s(line %s)' %
                               (fpath, self.current_line))
 
-        if self.current_entry and len(tokens) > 0 and \
-           not tokens[0].startswith('#'):
+        # Patch to keep the last entry when comments Kodi po files allow follow it
+        if self.current_entry.msgctxt or self.current_entry.msgid or self.current_entry.msgstr:
             # since entries are added when another entry is found, we must add
             # the last entry here (only if there are lines). Trailing comments
             # are ignored

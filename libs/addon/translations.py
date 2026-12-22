@@ -187,3 +187,70 @@ def create_new_po_file(path=None):
         'Content-Transfer-Encoding': '8bit',
     }
     return po_file
+
+
+def label_index(po_file, label_id):
+    """Index in the PO file after the id before, else ahead of the first higher id, else last."""
+    ids = [int(entry.msgctxt[1:]) if re.fullmatch(r"#\d+", entry.msgctxt or "") else None for entry in po_file]
+    if label_id - 1 in ids:
+        return len(ids) - ids[::-1].index(label_id - 1)
+    return next((i for i, other in enumerate(ids) if other is not None and other > label_id), len(ids))
+
+
+def add_entry(po_file, entry, index):
+    """Add an entry at a place among the file's others, the rest kept byte for byte."""
+    lines = _file_lines(po_file)
+    before = range(_entry_start(po_file, index, lines))
+    # comments below the last string are not part of an entry
+    last = next((i for i in reversed(before) if re.match(r"\s*(?:[^#\s]|#~)", lines[i])), None)
+    if last is None:
+        nl = _line_end(lines[0]) if lines else "\n"
+        lines.insert(0, str(entry).replace("\n", nl) + nl)
+    else:
+        end = _line_end(lines[last])
+        nl = end or _line_end(lines[0]) or "\n"
+        # Kodi tells entries apart by the empty line between them
+        gap = nl if last + 1 < len(lines) and lines[last + 1].rstrip("\r\n") else ""
+        text = nl + nl + str(entry).rstrip("\n").replace("\n", nl)
+        lines[last] = lines[last][:len(lines[last]) - len(end)] + text + gap + end
+    _write_lines(po_file, lines)
+
+
+def add_occurrence(po_file, entry, path):
+    """Add a line naming the path to the entry's occurrences, unless they have it."""
+    lines = _file_lines(po_file)
+    index = next(i for i, other in enumerate(po_file) if other is entry)
+    start, stop = _entry_start(po_file, index, lines), _entry_start(po_file, index + 1, lines)
+    first = next(i for i in range(start, stop) if lines[i].lstrip().startswith("msg"))
+    named = [i for i in range(start, first) if lines[i].lstrip().startswith("#:")]
+    # polib splits a path at its spaces
+    if any(name == path for name, _ in entry.occurrences) or any(lines[i].strip() == f"#: {path}" for i in named):
+        return
+    place = named[-1] + 1 if named else next(
+        (i for i in range(start, first) if lines[i].lstrip().startswith(("#,", "#|"))), first)
+    lines.insert(place, f"#: {path}{_line_end(lines[place - 1]) or _line_end(lines[first])}")
+    _write_lines(po_file, lines)
+
+
+def _file_lines(po_file):
+    """The file's lines as they are on disk, line ends included."""
+    with open(po_file.fpath, encoding=po_file.encoding, newline="") as f:
+        return f.readlines()
+
+
+def _entry_start(po_file, index, lines):
+    """Where an entry's first line sits among the lines; past the last for a missing entry."""
+    return max(po_file[index].linenum - 1, 0) if index < len(po_file) else len(lines)
+
+
+def _line_end(line):
+    """The line's own line end, empty when it has none."""
+    return line[len(line.rstrip("\r\n")):]
+
+
+def _write_lines(po_file, lines):
+    """Write the lines back in the file's own encoding."""
+    # encoded first, since opening empties the file
+    data = "".join(lines).encode(po_file.encoding)
+    with open(po_file.fpath, "wb") as f:
+        f.write(data)

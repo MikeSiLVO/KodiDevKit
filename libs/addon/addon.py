@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from ..utils.files import check_paths, folder_entries, is_inside
-from .translations import create_new_po_file, get_po_file
+from .translations import add_entry, add_occurrence, create_new_po_file, get_po_file, label_index
 from ..utils.xml import get_root_from_file
 from ..polib import polib
 
@@ -33,7 +33,6 @@ class Addon:
     ]
 
     LANG_START_ID = 32000
-    LANG_OFFSET = 2
 
     def __init__(self, *, path=None, settings=None):
         self.type = "python"
@@ -218,14 +217,15 @@ class Addon:
         return os.path.basename(os.path.dirname(path))
 
     def create_new_label(self, word, filepath):
-        """Add a label to the first PO file, creating it when none exists; None when ids run out."""
-        if not self.po_files:
-            po_file = create_new_po_file(os.path.join(self.primary_lang_folder, "strings.po"))
-            po_file.save()
-            self.po_files.append(po_file)
+        """Create a label in the first PO file, made if missing or empty; None when not added."""
+        path = self.po_files[0].fpath if self.po_files else os.path.join(self.primary_lang_folder, "strings.po")
+        if not os.path.isfile(path) or not os.path.getsize(path):
+            self._write_text(path, str(create_new_po_file(path)))
             logger.critical("New language file created")
-        else:
-            po_file = self.po_files[0]
+        po_file = get_po_file(path)
+        if po_file is None:
+            logger.critical(f"No label added: {path} has an error, fix it first")
+            return None
         used = {entry.msgctxt for entry in po_file}
         last_id = self.LANG_START_ID + 999
         label_id = next((i for i in range(self.LANG_START_ID, last_id + 1) if f"#{i}" not in used),
@@ -238,9 +238,11 @@ class Addon:
                               msgstr="",
                               msgctxt="#%s" % label_id,
                               occurrences=[(filepath, None)])
-        po_file.insert(index=int(label_id) - self.LANG_START_ID + self.LANG_OFFSET,
-                       entry=entry)
-        po_file.save()
+        try:
+            add_entry(po_file, entry, label_index(po_file, label_id))
+        except (OSError, UnicodeError) as e:
+            logger.critical(f"No label added: {path} can't be written ({e})")
+            return None
         self.update_labels()
         return label_id
 
@@ -248,11 +250,17 @@ class Addon:
         """Attach the file as an occurrence to the label, if the add-on's own PO file defines it."""
         if not self.po_files:
             return
-        entry = self.po_files[0].find(f"#{label_id}", by="msgctxt")
-        if entry is None or any(path == rel_path for path, _ in entry.occurrences):
+        path = self.po_files[0].fpath
+        po_file = get_po_file(path)
+        entry = po_file.find(f"#{label_id}", by="msgctxt") if po_file else None
+        if entry is None:
             return
-        entry.occurrences.append((rel_path, None))
-        self.po_files[0].save()
+        try:
+            add_occurrence(po_file, entry, rel_path)
+        except (OSError, UnicodeError) as e:
+            logger.critical(f"{rel_path} not noted on label {label_id}: {path} can't be written ({e})")
+            return
+        self.update_labels()
 
     def translate_path(self, path):
         """Translate a texture path to absolute, via special://skin/ or the media folder."""
