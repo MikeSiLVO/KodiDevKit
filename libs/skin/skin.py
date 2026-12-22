@@ -12,6 +12,7 @@ from ..utils.infobool import condition_states
 from ..utils.xml import comment_only_lines, get_params, get_root_from_file
 from ..utils.validation import normalize_control_id
 from ..addon.addon import Addon
+from .generated import Generated
 from .maps import SkinMaps
 from .resolution import SkinResolution
 from .resources import SkinResources
@@ -380,12 +381,13 @@ class Skin(Addon):
         return os.path.join(self.path, "media")
 
     def update_include_list(self):
-        """Update every folder's maps from its Includes.xml and called files, dropping the index."""
+        """Update every folder's maps and the script-written names, dropping the index."""
         start_time = time.time()
         logger.debug("update_include_list START")
 
         self.validation_index = None
         self._include_param_roles = None
+        self.generated = Generated(self)
 
         for folder in self.xml_folders:
             xml_folder = os.path.join(self.path, folder)
@@ -614,7 +616,9 @@ class Skin(Addon):
             self._load_colors_and_fonts()
 
     def _changes_includes(self, path):
-        """True when an edit to the file changes the include maps; records a window's new calls."""
+        """True when an edit changes the maps or script-written names; records new window calls."""
+        if is_inside(path, os.path.join(self.path, "shortcuts")):
+            return True
         folder = self.xml_folder_of(path)
         if folder not in self.include_files:
             return False

@@ -11,6 +11,7 @@ from ..utils.xml import file_needs_expansion, get_root_from_file
 from ..utils.validation import (CallContexts, deduplicate_issues, resolve_param_in_name, skinshortcuts_files,
                                 stage_progress)
 from ..utils.expressions import is_dynamic_expression
+from ..skin.generated import SHORTCUTS_INCLUDES
 from .constants import SEVERITY_ERROR, SEVERITY_HINT, SEVERITY_WARNING
 
 logger = logging.getLogger(__name__)
@@ -346,7 +347,7 @@ class ValidationFont:
 
     def _shortcut_font_names(self, folder):
         """Font names the shortcuts files use, and the includes file the script builds from them."""
-        generated = os.path.join(self.addon.path, folder, "script-skinshortcuts-includes.xml")
+        generated = os.path.join(self.addon.path, folder, SHORTCUTS_INCLUDES)
         names = set()
         for path in skinshortcuts_files(self.addon.path) + [generated]:
             root = get_root_from_file(path) if os.path.isfile(path) else None

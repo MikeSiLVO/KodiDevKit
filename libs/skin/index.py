@@ -15,6 +15,7 @@ from ..utils.expressions import PARAM_PATTERN, is_dynamic_expression, split_top_
 from ..utils.infobool import operands, split_info
 from ..utils.validation import normalize_control_id, skinshortcuts_files, stage_progress
 from ..validation.constants import CONTROL_ACTION_TAGS, TEXTURE_TAGS, WINDOW_ACTION_TAGS
+from .generated import SKINSHORTCUTS
 
 logger = logging.getLogger(__name__)
 
@@ -633,7 +634,7 @@ class SkinIndex:
         logger.info("Resolved %d windows for ID extraction", resolved_count)
 
     def _expand_window(self, index, folder, window_file):
-        """Expand the window's ids and view ids, includes spliced; False when left as written."""
+        """Expand window's ids, flag it if an include is unbuilt; False when left as written."""
         written = index['window_base_ids'][folder].get(window_file, set())
         root = get_root_from_file(os.path.join(self.skin.path, folder, window_file))
         if root is None or window_file in index['non_window_files'][folder]:
@@ -650,6 +651,11 @@ class SkinIndex:
                 return False
         index['view_ids'][folder].update(_view_ids(resolved))
         index['window_expanded_ids'][folder][window_file] = _expanded_ids(resolved)
+        # an include a script writes, not built here, may define any id
+        left = {(call.get("content") or call.text or "").strip() for call in resolved.iter("include")}
+        known = self.skin.include_map.get(folder, {})
+        if any(name not in known and self.skin.generated.defines("include", name) for name in left):
+            index['unexpanded_files'][folder].add(window_file)
         return True
 
     def _index_font_xml_labels(self, index):
@@ -674,7 +680,7 @@ class SkinIndex:
     def _process_window_file(self, path, folder):
         """Process a file into its fonts, labels, images and ids; None if skipped or unread."""
         try:
-            if "script-skinshortcuts-includes.xml" in path.lower():
+            if self.skin.generated.script_of(path) == SKINSHORTCUTS:
                 return None
 
             root = get_root_from_file(path)

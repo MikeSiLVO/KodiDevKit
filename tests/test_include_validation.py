@@ -256,24 +256,17 @@ class TestIncludeValidation(ValidationTestCase):
         content_issues = [i for i in issues if "ContentInclude" in i.get("message", "")]
         self.assertEqual(len(content_issues), 0, "Should handle include with content attribute")
 
-    def test_skinshortcuts_includes_ignored(self):
-        """Test that skinshortcuts- prefixed includes are ignored."""
-        home_xml = """<?xml version="1.0" encoding="UTF-8"?>
-<window>
-    <controls>
-        <include>skinshortcuts-template</include>
-    </controls>
-</window>"""
-        xml_path = os.path.join(self.test_dir, "16x9", "Home.xml")
-        with open(xml_path, "w", encoding="utf-8") as f:
-            f.write(home_xml)
-
+    def test_skinshortcuts_includes_need_the_import(self):
+        """An include Skin Shortcuts names is undefined until addon.xml imports it."""
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write("<window><controls><include>skinshortcuts-mainmenu</include></controls></window>")
         self.provider.init_addon(self.test_dir)
-        checker = IncludeCheck(self.provider.addon)
-        issues = checker.check()
-
-        skinshortcuts_issues = [i for i in issues if "skinshortcuts" in i.get("message", "").lower()]
-        self.assertEqual(len(skinshortcuts_issues), 0, "Should ignore skinshortcuts- prefixed includes")
+        self.assertEqual([i["message"] for i in IncludeCheck(self.provider.addon).check()], [
+            "Include not defined: skinshortcuts-mainmenu; script.skinshortcuts writes it, but addon.xml does not "
+            "import that add-on"])
+        self.add_import(self.test_dir, "script.skinshortcuts")
+        self.provider.init_addon(self.test_dir)
+        self.assertEqual(IncludeCheck(self.provider.addon).check(), [])
 
     def test_include_in_fontset(self):
         """Test that includes used in Font.xml fontsets are counted as used."""
@@ -629,7 +622,7 @@ class TestSkinShortcutsVersion(ValidationTestCase):
                                    for name in files if name in prefixes and f"{prefixes[name]}Include" in unused})
         includes = {name for name, prefix in prefixes.items() if f"{prefix}Include" not in unused}
         variables = {name for name, prefix in prefixes.items() if f"{prefix}Var" not in undefined}
-        self.assertEqual(includes, variables)
+        self.assertEqual(variables, includes if imported else set())
         return includes, [i["message"] for i in issues if i["rule"] == "includes.skinshortcuts-version"]
 
     def test_only_the_template_the_release_reads_counts(self):

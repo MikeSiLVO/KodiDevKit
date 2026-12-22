@@ -43,8 +43,16 @@ class KodiDevKitTestCase(unittest.TestCase):
 
 
 class ValidationTestCase(KodiDevKitTestCase):
-    """Base class specifically for validation tests."""
-    pass
+    """Base for validation tests, with a helper that adds an addon.xml import."""
+
+    @staticmethod
+    def add_import(skin_path, addon_id, version="1.0.0"):
+        """Add an import to the skin's addon.xml."""
+        path = os.path.join(skin_path, "addon.xml")
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text.replace("</requires>", f'<import addon="{addon_id}" version="{version}"/></requires>'))
 
 
 class SkinTestCase(KodiDevKitTestCase):

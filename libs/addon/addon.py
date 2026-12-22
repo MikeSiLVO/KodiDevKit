@@ -11,6 +11,7 @@ from ..utils.files import check_paths, folder_entries, is_inside
 from .translations import add_entry, add_occurrence, create_new_po_file, get_po_file, label_index
 from ..utils.xml import get_root_from_file
 from ..polib import polib
+from ..skin.generated import Generated
 
 logger = logging.getLogger(__name__)
 if not logger.handlers:
@@ -67,6 +68,7 @@ class Addon:
         self.version = self.root.get("version")
         self.name = self.root.get("id")
 
+        self.generated = Generated(self)
         self.load_xml_folders()
         self.update_xml_files()
         self.update_labels()

@@ -9,7 +9,10 @@ from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from lxml import etree as ET
+
 from libs.infoprovider.provider import InfoProvider
+from libs.skin.generated import Generated
 from libs.skin.skin import Skin
 from libs.validation.include import ValidationInclude, check_include_file_ref, resolve_include_file
 
@@ -26,6 +29,24 @@ class _Addon:
         self.path = path
         self.xml_folders = xml_folders
         self.default_xml_folder: Optional[str] = None
+        self.api_version = "piers"
+        self.notices = []
+        self.add_notice = self.notices.append
+        self.imports()
+
+    def imports(self, *addon_ids):
+        """Make addon.xml import the add-ons and nothing else."""
+        imports = "".join(f'<import addon="{addon_id}"/>' for addon_id in addon_ids)
+        self.root = ET.fromstring(f"<addon><requires>{imports}</requires></addon>")
+        self.generated = Generated(self)
+
+    def targets_release(self, _name):
+        """True, as on the newest release."""
+        return True
+
+    def release_label(self, name):
+        """The bare release name, no Kodi version before it."""
+        return name
 
 
 class _Base(unittest.TestCase):
@@ -104,10 +125,20 @@ class TestIssue(_Base):
     def test_surrounding_whitespace_is_trimmed(self):
         self.assertIsNone(check_include_file_ref(self.addon, "16x9", "  Includes_Maps.xml  "))
 
-    def test_runtime_generated_file_is_not_flagged(self):
-        """A file a script writes at runtime, absent from a shipped skin, is not flagged."""
-        for name in ("script-skinshortcuts-includes.xml", "script-skinvariables-skinusers.xml"):
-            self.assertIsNone(check_include_file_ref(self.addon, "16x9", name))
+    def test_file_an_imported_script_writes(self):
+        """Absent, it is a notice when addon.xml imports its script, else a missing file."""
+        name = "script-skinshortcuts-includes.xml"
+        issue = check_include_file_ref(self.addon, "16x9", name)
+        assert issue is not None
+        self.assertEqual(issue["message"], f"Missing include file '{name}'; script.skinshortcuts writes it, but "
+                                           f"addon.xml does not import that add-on")
+        self.addon.imports("script.skinshortcuts")
+        self.assertIsNone(check_include_file_ref(self.addon, "16x9", name))
+        self.assertEqual(self.addon.notices, [f"{name} is not in this copy of the skin; script.skinshortcuts writes it "
+                                              f"when Kodi runs, so its contents were not checked"])
+        issue = check_include_file_ref(self.addon, "16x9", "script-other-includes.xml")
+        assert issue is not None
+        self.assertEqual(issue["message"], "Missing include file 'script-other-includes.xml'")
 
     def test_reference_built_from_a_parameter_is_skipped(self):
         self.assertIsNone(check_include_file_ref(self.addon, "16x9", "$PARAM[layout].xml"))

@@ -54,11 +54,13 @@ from ..utils.expressions import (
     RUNTIME_PREFIXES,
     is_number as _is_number,
     expression_names,
+    expression_references,
     extract_number_value,
     flatten_expressions,
     info_blocks,
     unclosed_label_block,
 )
+from ..skin.generated import Generated
 from ..skin.include import SkinInclude
 from ..utils.xml import check_brackets as _check_brackets
 from ..utils.infobool import (
@@ -196,7 +198,7 @@ class XmlInterpreter:
         template_values: dict | None = None,
         file_path: str = "",
         color_labels: set | None = None,
-        runtime_generator: bool = False,
+        generated: Generated | None = None,
         constants: set | frozenset = frozenset(),
         info_names: dict | None = None,
         expressions: dict | None = None,
@@ -209,7 +211,7 @@ class XmlInterpreter:
         self.file_path = file_path
         self.color_labels = color_labels or set()
         self.theme_colors = theme_colors
-        self.runtime_generator = runtime_generator
+        self.generated = generated
         self.constants = constants
         self.info_names = info_names
         self.expressions = expressions or {}
@@ -681,12 +683,20 @@ class XmlInterpreter:
         # unbalanced brackets are already reported by the bracket check
         if not _check_brackets(text):
             return []
-        problem = check_condition(text)
+        problem = check_condition(self._with_generated(text))
         if problem and problem[0] == STATE_INVALID:
             return [self._parse_problem(text, problem[1])]
         if not self.info_names:
             return []
         return _name_problems(text, self.info_names)
+
+    def _with_generated(self, text: str) -> str:
+        """The condition with a stand-in for each $EXP a file an add-on writes defines."""
+        if self.generated:
+            for start, end, name in reversed(list(expression_references(text))):
+                if self.generated.defines("expression", name):
+                    text = f"{text[:start]}[True]{text[end:]}"
+        return text
 
     def _parse_problem(self, text: str, reason: str) -> tuple[str, str, str, str]:
         """Severity, message, rule and subject for an unparseable condition or undefined $EXP."""
@@ -694,9 +704,6 @@ class XmlInterpreter:
         undefined = reason.startswith("unknown expression")
         rule, subject = ("xml.undefined-expression", reason.split()[-1]) if undefined else (
             "xml.unparseable-condition", text)
-        if self.runtime_generator and undefined:
-            return (SEVERITY_WARNING, f"Condition uses an {reason}, unless a runtime generator defines it: {short}",
-                    rule, subject)
         if undefined and text.strip() == f"$EXP[{subject}]":
             return (SEVERITY_ERROR, f"Kodi drops the undefined expression {subject}, so this condition is "
                                     f"empty, as if none were written: {short}", rule, subject)
@@ -736,12 +743,9 @@ class XmlInterpreter:
         if text in self.constants and text != value:
             return (SEVERITY_ERROR, f"{where} value '{text}' has spaces or line breaks around it; Kodi keeps them, "
                     f"so it substitutes no constant and reads 0", "xml.undefined-constant")
-        if text in self.constants:
-            # a file walked without resolving still carries the name Kodi substitutes
+        # a file walked without resolving still carries the name Kodi substitutes
+        if text in self.constants or (self.generated and self.generated.defines("constant", text)):
             return None
-        if self.runtime_generator:
-            return (SEVERITY_WARNING, f"{where} value {text} is not a defined constant, unless a runtime generator "
-                    f"adds it", "xml.undefined-constant")
         return SEVERITY_ERROR, f"{where} value {text} is not a number or a defined constant", "xml.undefined-constant"
 
     @staticmethod

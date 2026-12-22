@@ -15,16 +15,6 @@ if not logger.handlers:
 logger.propagate = True
 
 
-def is_runtime_generated_file(file_path):
-    """True when the file is one an addon writes at runtime, so its contents are not the skin's."""
-    if not file_path:
-        return False
-
-    filename = os.path.basename(file_path).lower()
-
-    return filename.startswith('script-skinvariables-')
-
-
 def normalize_control_id(control_id):
     """Strip leading zeros from a numeric id, since Kodi reads ids as ints; others pass through."""
     if not control_id or not isinstance(control_id, str):
@@ -160,9 +150,6 @@ def get_all_parameter_contexts(addon, folder):
 _FILL_PASSES = 25
 
 
-_GENERATED_INCLUDE_FILE = re.compile(r'^script-.*-includes\.xml$', re.I)
-
-
 def _kept_location(addon, folder, kind, name):
     """File and line of the definition Kodi kept for the name, or None."""
     if kind == "include":
@@ -217,14 +204,14 @@ def _duplicate_message(addon, folder, entry, optional):
     kind, name = entry["kind"], entry["name"]
     kept = _kept_location(addon, folder, kind, name)
     sources = [entry["file"]] + ([kept[0]] if kept else [])
-    if any(p in optional or _GENERATED_INCLUDE_FILE.match(os.path.basename(p)) for p in sources):
+    if any(p in optional or addon.generated.script_of(p) for p in sources):
         return None
     where = f" ({os.path.basename(kept[0])}:{kept[1]})" if kept else ""
     return f"Duplicate {kind} '{name}': Kodi uses the first definition{where}"
 
 
-def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=None):
-    """Issues for references to undefined names and for definitions nothing references."""
+def reference_issues(addon, folder, kind, refs, definitions, skip=None):
+    """Issues for references to undefined names and for the skin's own definitions nothing uses."""
     cache = {}
     contexts = None
 
@@ -236,7 +223,7 @@ def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=No
             contexts = get_all_parameter_contexts(addon, folder)
         return [resolve_param_in_name(raw, context, cache) for context in contexts]
 
-    known = {d["name"] for d in definitions} | set(defined)
+    known = {d["name"] for d in definitions}
     referenced = set()
     issues = []
     for ref in refs:
@@ -247,10 +234,24 @@ def reference_issues(addon, folder, kind, refs, definitions, defined=(), skip=No
         if skip and skip(name):
             continue
         referenced.add(name)
-        if name in known or any(n in known for n in resolved):
+        if any(n in known or addon.generated.defines(kind, n) for n in (name, *resolved)):
             continue
         issues.append(_undefined_issue(ref, kind, raw, resolved))
-    return issues + _unused_issues(kind, definitions, referenced, skip)
+    own = [d for d in definitions if not addon.generated.script_of(d["file"])]
+    referenced |= addon.generated.template_words
+    referenced |= _filled_names({d["name"] for d in own} - referenced, refs, addon.generated.param_values)
+    return issues + _unused_issues(kind, own, referenced, skip)
+
+
+def _filled_names(names, refs, values):
+    """Names a $PARAM reference gives when an add-on's call fills it from the shortcuts files."""
+    # every shortcuts file holds bare numbers as ids and counts, no sign of a passed value
+    values = {value for value in values if not value.isdigit()}
+    raws = {ref.get("raw_name", ref["name"]) for ref in refs} if names and values else ()
+    patterns = [re.compile("(.+)".join(map(re.escape, PARAM_PATTERN.split(raw)[::2])))
+                for raw in raws if "$PARAM[" in raw]
+    return {name for name in names for pattern in patterns
+            if (found := pattern.fullmatch(name)) and values.issuperset(found.groups())}
 
 
 def _undefined_issue(ref, kind, raw, resolved):
@@ -518,10 +519,7 @@ def unread_template_uses(addon, names):
     """Why a use in the template the release does not read is lost, per given name used there."""
     read, unread = _template_names(addon)
     path = os.path.join(addon.path, "shortcuts", unread)
-    root = None if path in skinshortcuts_templates(addon) else _shortcuts_root(path)
-    if root is None:
-        return {}
-    words = _template_words(root)
+    words = set() if path in skinshortcuts_templates(addon) else skinshortcuts_words(path)
     version = 3 if read == "templates.xml" else 2
     return dict.fromkeys(words & names, f"shortcuts/{unread} names it, but {addon.release_label(addon.api_version)} "
                                         f"gets Skin Shortcuts {version}, which reads {read} instead")
@@ -542,21 +540,16 @@ def _shortcuts_root(path):
     return get_root_from_file(path) if os.path.isfile(path) else None
 
 
-def _template_words(root):
-    """Whole words of the template's text and attributes, minus conditions, names and lookups."""
+def skinshortcuts_words(path):
+    """Whole words of a shortcuts file's text and attributes, minus conditions, names, lookups."""
+    root = _shortcuts_root(path)
     words = set()
-    for text in root.xpath(_TEMPLATE_VALUES):
+    for text in root.xpath(_TEMPLATE_VALUES) if root is not None else ():
         # one pass per nesting level
         while (bare := _LOOKUP_MACRO.sub(" ", text)) != text:
             text = bare
         words.update(_NOT_IN_NAME.split(text))
     return words
-
-
-def find_includes_in_skinshortcuts_template(template_path, known_include_names):
-    """Find known include names among the template's words, minus conditions, names and lookups."""
-    root = _shortcuts_root(template_path)
-    return set() if root is None else _template_words(root) & known_include_names
 
 
 _VAR_NAME = re.compile(r"\$(?:ESC)?VAR\[(.*?)\]", re.IGNORECASE)
@@ -587,21 +580,3 @@ def find_variables_in_skinshortcuts_file(path, known_variable_names):
         logger.exception("Error parsing SkinShortcuts file for variables at %s", path)
 
     return referenced
-
-
-def find_variable_definitions_in_skinshortcuts_template(template_path):
-    """Variable names the shortcuts template declares, which count as defined for the skin."""
-    root = _shortcuts_root(template_path)
-    if root is None:
-        return set()
-
-    defined = set()
-    try:
-        for var_elem in root.iter("variable"):
-            name = var_elem.get("name", "").strip()
-            if name and not is_runtime_placeholder(name):
-                defined.add(name)
-    except Exception:
-        logger.exception("Error scanning variable definitions in %s", template_path)
-
-    return defined

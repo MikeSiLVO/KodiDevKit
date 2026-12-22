@@ -326,10 +326,13 @@ class TestVariableBasicValidation(ValidationTestCase):
             "16x9/Home.xml": "<window><controls/></window>",
             "16x9/script-skinvariables-includes.xml": '<includes><variable name="Outer">'
                                                       '<value>$VAR[Built_C1301]</value></variable></includes>',
+            "shortcuts/skinvariables.xml": '<includes><variable name="Outer"><value>a</value></variable></includes>',
         }
+        os.makedirs(os.path.join(self.test_dir, "shortcuts"))
         for rel, text in files.items():
             with open(os.path.join(self.test_dir, rel), "w", encoding="utf-8") as f:
                 f.write(text)
+        self.add_import(self.test_dir, "script.skinvariables")
 
         self.provider.init_addon(self.test_dir)
         files = [os.path.basename(i["file"]) for i in self.provider.check_variables()]
@@ -514,6 +517,7 @@ class TestVariableBasicValidation(ValidationTestCase):
         with open(template_path, "w", encoding="utf-8") as f:
             f.write(templates_xml)
 
+        self.add_import(self.test_dir, "script.skinshortcuts")
         self.provider.settings = {"kodi_release": "piers"}
         self.provider.init_addon(self.test_dir)
         checker = VariableCheck(self.provider.addon)

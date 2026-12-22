@@ -87,7 +87,7 @@ class ValidationIds:
         self.dialog_ids = dialog_ids
         self._validation_index = validation_index
 
-    def _window_ref_message(self, ref_id, window_ids_in_skin, usage_file):
+    def _window_ref_message(self, ref_id, window_ids_in_skin):
         """Rule and message for a bad window id reference, or None for a fine one."""
         if ref_id in window_ids_in_skin:
             return None
@@ -100,7 +100,7 @@ class ValidationIds:
             return None if self.addon.type == "python" else (
                 "ids.undefined-window", f"Window ID not defined: {ref_id}")
         name = self.window_names[self.window_ids.index(full_id)]
-        if not name or "script-skinshortcuts-includes.xml" in usage_file.replace("\\", "/").lower():
+        if not name:
             return None
         return "ids.use-name", f"Window id {ref_id} works, but its name {name} is preferred"
 
@@ -185,7 +185,7 @@ class ValidationIds:
             for usage in usages:
                 usage_file = usage.get('file', '')
                 if usage['type'] == 'window':
-                    found = self._window_ref_message(ref_id, skin_windows, usage_file)
+                    found = self._window_ref_message(ref_id, skin_windows)
                 elif usage['type'] == 'window_name':
                     found = self._window_name_message(ref_id)
                 elif not ref_id:

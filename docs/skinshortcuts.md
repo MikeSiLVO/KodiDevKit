@@ -4,7 +4,7 @@
 
 [script.skinshortcuts](https://github.com/MikeSiLVO/script.skinshortcuts) is a Kodi addon that generates menu XML at runtime. Skins define a template file in `shortcuts/`, and the addon fills it with user-configured menu entries at startup, producing files like `script-skinshortcuts-includes.xml`.
 
-This means some includes, variables, and XML structures only exist at runtime and cannot be statically validated. KodiDevKit detects Skin Shortcuts usage and adjusts validation accordingly.
+This means some includes and variables exist only once the skin has run in Kodi. KodiDevKit takes their names from the skin's Skin Shortcuts files.
 
 ## What KodiDevKit reads
 
@@ -12,7 +12,7 @@ This means some includes, variables, and XML structures only exist at runtime an
 
 2. **The template**: `shortcuts/template.xml` (v2) or `shortcuts/templates.xml` (v3), whichever the checked Kodi version's Skin Shortcuts reads. Its include references count as used, and the variables it declares count as defined.
 
-3. **addon.xml**: When the skin imports `script.skinshortcuts` or `script.skinvariables`, an undefined `$EXP` or constant name is a warning instead of an error, since the add-on may write it at runtime.
+3. **addon.xml**: Whether the skin imports `script.skinshortcuts` or `script.skinvariables`, see [Files the add-ons write](#files-the-add-ons-write).
 
 ## v2 vs v3
 
@@ -48,22 +48,21 @@ These are runtime placeholders that cannot be resolved statically:
 
 A variable or include reference whose name holds one of these placeholders is not checked.
 
-## Runtime include names
+## Files the add-ons write
 
-Include references matching these patterns are never reported as undefined, whatever the skin imports:
+Skin Shortcuts and script.skinvariables write include files into the skin when Kodi runs. A copy of the skin that never ran in Kodi, such as a fresh git clone, does not have them. The names those files will define count as defined either way, as long as `addon.xml` imports the add-on:
 
-| Pattern | Example | Source |
-|---------|---------|--------|
-| `skinshortcuts-*` | `skinshortcuts-mainmenu` | script.skinshortcuts |
-| `skinvariables-*` | `skinvariables-colorset` | script.skinvariables |
-| `script-*-includes` | `script-skinshortcuts-includes` | Add-ons that write include files |
+| Written by | Names that count as defined |
+|---------|---------|
+| Skin Shortcuts v3 | The `skinshortcuts-*` includes of the menus in `menus.xml` and the templates in `templates.xml`, the variables in `templates.xml` and the view expressions of `views.xml` |
+| Skin Shortcuts v2 | Any `skinshortcuts-*` include, and the variables in `template.xml` |
+| script.skinvariables | The variables and expressions in `skinvariables*.xml` and `skinvariables*.json`, the view expressions of `skinviewtypes.json`, the names in the templates of a `skinvariables-generator*.json`, and any `skinvariables-*` include |
 
-A missing `<include file="script-*-includes.xml">` is not reported either.
+Any other include, variable, `$EXP` or constant name without a definition is an error. For a name starting with `skinshortcuts-` or `skinvariables-` in a skin that does not import the add-on, the message says so.
 
-## Generated files
-
-- **`script-skinshortcuts-includes.xml`**: Left out of the label, ID, font and image checks, since its content is generated at runtime. When it exists, the includes it defines count as defined.
-- **`script-skinvariables-*` files**: Issues inside them are not reported.
+- **A file that is not there yet**: The `<include file="...">` naming it gets a notice that its contents were not checked.
+- **`script-skinshortcuts-includes.xml`**: Left out of the label, ID, font and image checks. Nothing it defines is reported as unused.
+- **Files script.skinvariables writes**: Issues inside them are not reported.
 
 ## Excluded from validation
 

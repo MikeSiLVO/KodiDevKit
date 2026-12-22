@@ -110,7 +110,7 @@ Checks `<include>Name</include>` and `<include content="Name">` references again
 - An `Includes.xml` named with different case. Kodi looks for `Includes.xml` exactly.
 - A skin that the checked Kodi release's [Skin Shortcuts version](skinshortcuts.md#v2-vs-v3) cannot serve.
 
-**Runtime names:** References to `skinshortcuts-*`, `skinvariables-*` and `script-*-includes` are never reported as undefined, and neither is a missing `<include file="script-*-includes.xml">`. Add-ons write these at runtime.
+**Names an add-on writes:** Includes that Skin Shortcuts or script.skinvariables writes when Kodi runs count as defined, see [Files the add-ons write](skinshortcuts.md#files-the-add-ons-write).
 
 **Resource add-ons:** The includes a call such as `<include file="resource://resource.skin.kit/includes/Kit.xml">Frame</include>` loads are read from the add-on when it is installed beside the skin, or in the `addons` folder under [`kodi_path`](settings.md#kodi-connection) or `userdata_folder`. When it is not, the report says those includes were not checked.
 
@@ -246,7 +246,7 @@ Validates each window as Kodi loads it, after includes, constants, expressions a
 - A runtime value in a plugin URL query that comes from outside the skin. It reaches the add-on cut short on the same values unless whatever sets it URL-encodes it.
 - The text typed into an edit control, `$INFO[Control.GetLabel(id).Index(1)]`, in an `xsp=` filter or a plugin URL query. No label form URL-encodes it, so typing "Law & Order" empties the list or reaches the add-on cut short, and `+` turns into a space. Only a helper add-on that encodes it as it is typed avoids that. Written as `$ESCINFO`, it is an error.
 
-When the skin imports an add-on that writes include files at runtime (script.skinshortcuts, script.skinvariables), an undefined `$EXP` or constant name is a warning instead, since the add-on may define it.
+An `$EXP` or constant that Skin Shortcuts or script.skinvariables writes when Kodi runs counts as defined, see [Files the add-ons write](skinshortcuts.md#files-the-add-ons-write).
 
 Numbers, dates and fixed words in an `xsp=` filter or a plugin URL, such as `ListItem.Year`, `ListItem.DBID` and `ListItem.DBType`, need no encoding. A property set through script.skinvariables' `get_encoded_string`, or one whose name contains "encoded", is not reported either. That value reaches the add-on intact; in an `xsp=` filter a `"` or `\` in it still breaks the filter, and no form a skin can write carries every character there.
 

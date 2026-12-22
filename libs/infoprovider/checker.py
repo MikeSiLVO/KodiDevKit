@@ -15,8 +15,9 @@ from ..utils.expressions import (
     is_dynamic_expression,
     is_number,
 )
-from ..utils.validation import create_issue, deduplicate_issues, is_runtime_generated_file, merge_include_issues
+from ..utils.validation import create_issue, deduplicate_issues, merge_include_issues
 from ..addon.translations import get_po_file
+from ..skin.generated import SKINVARIABLES
 from ..infonames import from_tree
 from ..utils.infobool import info_name_sets, is_known_info, static_value
 from ..utils.colors import is_kodi_hex
@@ -249,11 +250,11 @@ class CheckerMixin:
         return cache[folder][1]
 
     def _reported(self, category, issues):
-        """Drop generated and resource file rows, move rows to a tag's first line, mark mutes."""
+        """Drop skinvariables and resource file rows, move rows to a tag's start, mark mutes."""
         kept = []
         for issue in issues:
             path, line = issue.get("file") or "", issue.get("line") or 0
-            if is_runtime_generated_file(path) or path in getattr(self.addon, "resource_files", ()):
+            if self.addon.generated.script_of(path) == SKINVARIABLES or path in getattr(self.addon, "resource_files", ()):
                 continue
             first = tag_start_line(path, line) if line and path.lower().endswith(".xml") else line
             kept.append({**issue, "line": first} if first != line else issue)
@@ -425,7 +426,7 @@ class CheckerMixin:
             file_path=path,
             color_labels=self.get_color_labels(),
             theme_colors=self.addon.theme_colors if self.addon else frozenset(),
-            runtime_generator=self._imports_runtime_generator(),
+            generated=sk.generated,
             constants=set(self.addon.get_constants(folder)) if self.addon else set(),
             info_names=self.known_info_names(),
             expressions=self._expression_sources(folder),
@@ -465,15 +466,6 @@ class CheckerMixin:
             message += f"; {successor} serves that window"
         return {"message": message, "file": path, "line": 1, "severity": SEVERITY_ERROR,
                 "rule": "xml.obsolete-window", "subject": ""}
-
-    def _imports_runtime_generator(self):
-        """Whether addon.xml imports an addon that writes include files at runtime."""
-        try:
-            with open(os.path.join(self.addon.path, "addon.xml"), encoding="utf-8", errors="replace") as f:
-                text = f.read()
-        except (OSError, AttributeError, TypeError):
-            return False
-        return any(f'addon="{addon_id}"' in text for addon_id in ("script.skinvariables", "script.skinshortcuts"))
 
     def check_file(self, path):
         """Check one file, marking muted rows and adding kdk-ignore faults; None when excluded."""

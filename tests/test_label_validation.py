@@ -334,6 +334,7 @@ class TestLabelValidation(ValidationTestCase):
         with open(shortcuts_path, "w", encoding="utf-8") as f:
             f.write(shortcuts_xml)
 
+        self.add_import(self.test_dir, "script.skinshortcuts")
         self.provider.init_addon(self.test_dir)
         checker = LabelCheck(self.provider.addon, self.provider.get_po_files, validation_index=self.provider.get_validation_index())
         issues = checker.check()

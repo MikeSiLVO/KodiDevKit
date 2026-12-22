@@ -3,6 +3,7 @@
 import unittest
 from lxml import etree as ET
 
+from libs.skin.generated import Generated
 from libs.validation.interpreter import XmlInterpreter
 from libs.validation.constants import SEVERITY_WARNING, SEVERITY_ERROR, SEVERITY_HINT
 
@@ -375,13 +376,25 @@ class TestBoolAttributes(unittest.TestCase):
             'reverse="false" still reverses: Kodi turns it on whenever the attribute is present',
         ])
 
+class _Writes(Generated):
+    """A script whose files define one name of one kind."""
+
+    def __init__(self, kind, name):
+        self.defined = (kind, name)
+
+    def defines(self, kind, name):
+        """True for the one name."""
+        return (kind, name) == self.defined
+
+
 class TestNumberFields(unittest.TestCase):
     """A name left in a number field is an undefined constant or a field Kodi never substitutes."""
 
-    def _messages(self, runtime=False):
+    def _messages(self, generated=None):
+        """Severity and message of each issue in a label's number fields, sorted."""
         attribs = {"label": {t: {} for t in ("width", "itemgap", "bordersize", "centerleft", "scroll")}}
         values = {"label": {t: "int" for t in ("width", "itemgap", "bordersize", "centerleft", "scroll")}}
-        interp = XmlInterpreter(template_attribs=attribs, template_values=values, runtime_generator=runtime)
+        interp = XmlInterpreter(template_attribs=attribs, template_values=values, generated=generated)
         return sorted((i["severity"], i["message"]) for i in interp.interpret(_parse("""
         <window><controls><control type="label">
             <width>MainWidth</width><itemgap>100%</itemgap><bordersize>12,0,12,0</bordersize>
@@ -394,9 +407,10 @@ class TestNumberFields(unittest.TestCase):
             ("error", "<width> value MainWidth is not a number or a defined constant"),
         ])
 
-    def test_runtime_generator_softens_undefined(self):
-        self.assertIn(("warning", "<width> value MainWidth is not a defined constant, unless a runtime "
-                                  "generator adds it"), self._messages(runtime=True))
+    def test_constant_a_script_writes(self):
+        """A constant a script's file defines passes; another name stays an error."""
+        self.assertEqual([m for _, m in self._messages(_Writes("constant", "MainWidth")) if "MainWidth" in m], [])
+        self.assertEqual(self._messages(_Writes("constant", "Other")), self._messages())
 
     def test_attribute_beside_text(self):
         """A constant in a min or max attribute stays a name when its size tag has text."""
@@ -442,24 +456,26 @@ class TestConditions(unittest.TestCase):
     NAMES = {"categories": {"window": {"isvisible"}, "player": {"hasvideo"}}, "listitem_aliases": set(),
              "platforms": set(), "players": {}}
 
-    def messages(self, xml, runtime_generator=False):
-        """Messages for conditions that read false, are empty or need a runtime generator."""
+    def messages(self, xml, generated=None):
+        """Messages for conditions that read false or are empty."""
         interp = XmlInterpreter(template_attribs={"button": {"visible": {}}, "label": {}},
                                 template_values={"button": {}, "label": {}}, info_names=self.NAMES,
-                                runtime_generator=runtime_generator)
+                                generated=generated)
         return sorted(i["message"] for i in interp.interpret(_parse(xml)) if "reads false" in i["message"]
-                      or "runtime generator" in i["message"] or "none were written" in i["message"])
+                      or "none were written" in i["message"])
 
     def test_tag_the_control_ignores(self):
         self.assertEqual(self.messages(
             '<window><controls><control type="label"><selected>Player.HasVidoe</selected></control>'
             '</controls></window>'), [])
 
-    def test_expression_from_runtime_generator(self):
-        """Undefined $EXP warns with generator, else empties condition; negated, it reads false."""
+    def test_expression_a_script_writes(self):
+        """Undefined $EXP empties the condition, negated reads false; one a script writes passes."""
         xml = '<window><controls><control type="button"><visible>$EXP[gen]</visible></control></controls></window>'
-        self.assertEqual(self.messages(xml, runtime_generator=True),
-                         ["Condition uses an unknown expression gen, unless a runtime generator defines it: $EXP[gen]"])
+        gen = _Writes("expression", "gen")
+        self.assertEqual(self.messages(xml, gen), [])
+        self.assertEqual(self.messages(xml.replace("$EXP[gen]", "!$EXP[gen] + $EXP[lost]"), gen), [
+            "Kodi cannot parse this condition (unknown expression lost), it always reads false: !$EXP[gen] + $EXP[lost]"])
         self.assertEqual(self.messages(xml), [
             "Kodi drops the undefined expression gen, so this condition is empty, as if none were written: "
             "$EXP[gen]"])

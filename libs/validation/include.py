@@ -8,8 +8,6 @@ from ..utils.validation import (
     CallContexts,
     create_issue,
     deduplicate_issues,
-    find_includes_in_skinshortcuts_template,
-    is_runtime_generated_file,
     reference_issues,
     reference_summary,
     resolve_param_in_name,
@@ -17,6 +15,7 @@ from ..utils.validation import (
     shadowed_issues,
     skinshortcuts_mismatch,
     skinshortcuts_templates,
+    skinshortcuts_words,
     unread_template_uses,
 )
 from ..utils.files import folder_entries, is_inside, miscased_name
@@ -25,13 +24,8 @@ from ..utils.expressions import resolve_params_in_text
 from ..utils.infobool import static_value
 from .constants import SEVERITY_ERROR
 
-RUNTIME_INCLUDE_PATTERNS = [
-    re.compile(r'^skinvariables-.*'),           # script.skinvariables
-    re.compile(r'^skinshortcuts-.*'),            # script.skinshortcuts
-    re.compile(r'^script-.*-includes$'),
-]
-
-RUNTIME_INCLUDE_FILE = re.compile(r'^script-.*-includes\.xml$', re.I)
+# what each script's names and files start with, to name it to a skin that does not import it
+SCRIPT_NAMES = re.compile(r"(?:script-)?(skinshortcuts|skinvariables|skinviewtypes)-")
 
 
 def resolve_include_file(addon, folder, filename):
@@ -53,6 +47,15 @@ def resolve_include_file(addon, folder, filename):
     return None, near
 
 
+def _not_imported(addon, name):
+    """Why a script's own name or file is missing when addon.xml does not import it, else empty."""
+    found = SCRIPT_NAMES.match(name)
+    script = "script.skinshortcuts" if found and found.group(1) == "skinshortcuts" else "script.skinvariables"
+    if not found or addon.root.find(f"requires/import[@addon='{script}']") is not None:
+        return ""
+    return f"; {script} writes it, but addon.xml does not import that add-on"
+
+
 def _resource_problem(addon, ref, called):
     """Why Kodi loads nothing from a resource file; None if it does or, with a notice, unknown."""
     if not called:
@@ -71,7 +74,7 @@ def _resource_problem(addon, ref, called):
 def check_include_file_ref(addon, folder, ref, called=False):
     """Check an `<include file>`: an issue without a line if it can't load, a notice if unknown."""
     ref = (ref or "").strip()
-    if not ref or "$" in ref or RUNTIME_INCLUDE_FILE.match(ref) or is_runtime_generated_file(ref):
+    if not ref or "$" in ref:
         return None
 
     if ref.startswith("resource://"):
@@ -80,6 +83,11 @@ def check_include_file_ref(addon, folder, ref, called=False):
                             rule="xml.missing-include-file", subject=ref) if problem else None
 
     path, actual = resolve_include_file(addon, folder, ref)
+    script = addon.generated.script_of(ref)
+    if script and not path:
+        addon.add_notice(f"{ref} is not in this copy of the skin; {script} writes it when Kodi runs, so its contents "
+                         f"were not checked")
+        return None
     if path:
         root = get_root_from_file(path)
         if root is None or root.tag.lower() == "includes":
@@ -91,7 +99,7 @@ def check_include_file_ref(addon, folder, ref, called=False):
     elif actual:
         rule, message = "xml.include-file-case-mismatch", f"Case mismatch for '{ref}' (actual '{actual}')"
     else:
-        rule, message = "xml.missing-include-file", f"Missing include file '{ref}'"
+        rule, message = "xml.missing-include-file", f"Missing include file '{ref}'{_not_imported(addon, ref)}"
     return {
         'name': ref,
         'identifier': ref,
@@ -178,16 +186,15 @@ class ValidationInclude:
     def __init__(self, addon):
         self.addon = addon
 
-    def _is_runtime_include(self, include_name):
-        """True when the name matches a runtime-generated name pattern."""
-        if not include_name:
-            return False
-
-        for pattern in RUNTIME_INCLUDE_PATTERNS:
-            if pattern.match(include_name):
-                return True
-
-        return False
+    def _explain_undefined(self, issues):
+        """Explain in each undefined script-written name's message why no script defines it."""
+        for issue in issues:
+            if issue["rule"] != "includes.undefined":
+                continue
+            reason = _not_imported(self.addon, issue["subject"])
+            if not reason and issue["subject"].startswith("skinshortcuts-"):
+                reason = "; no menu or template in shortcuts/ gives an include of that name"
+            issue["message"] += reason
 
     def _cycle_issues(self, folder):
         """Issues for includes that reach themselves through calls, which Kodi expands forever."""
@@ -306,7 +313,7 @@ class ValidationInclude:
             progress_callback("Checking SkinShortcuts template...")
         known_includes = set(self.addon.include_map.get(folder, {}).keys())
         return [{"line": 0, "type": "include", "file": path, "name": inc_name} for path in templates
-                for inc_name in find_includes_in_skinshortcuts_template(path, known_includes)]
+                for inc_name in skinshortcuts_words(path) & known_includes]
 
     def _unread_param_uses(self, folder, names):
         """Why passing an include's name to a param nothing reads is lost, per given name passed."""
@@ -361,8 +368,8 @@ class ValidationInclude:
         ]
         issues.extend(reference_issues(
             self.addon, folder, "include", refs, include_definitions,
-            skip=lambda name: not name.strip() or name.startswith("$") or name in self.addon.unloaded_names or
-            self._is_runtime_include(name)))
+            skip=lambda name: not name.strip() or name.startswith("$") or name in self.addon.unloaded_names))
+        self._explain_undefined(issues)
         self._explain_unused(folder, issues)
         issues.extend(shadowed_issues(
             self.addon, folder,
