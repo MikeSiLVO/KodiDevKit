@@ -63,6 +63,7 @@ Any other include, variable, `$EXP` or constant name without a definition is an 
 - **A file that is not there yet**: The `<include file="...">` naming it gets a notice that its contents were not checked.
 - **`script-skinshortcuts-includes.xml`**: Left out of the label, ID, font and image checks. Nothing it defines is reported as unused.
 - **Files script.skinvariables writes**: Issues inside them are not reported.
+- **Jump and hover**: `Shift+Enter` on one of these names goes to the line in `shortcuts/` it comes from. Hovering it shows what the add-on wrote, or the element in `shortcuts/` when the file is not there yet. Until then, names from a JSON file or v2 menus have neither, and names from a generator template only jump.
 
 ## Excluded from validation
 

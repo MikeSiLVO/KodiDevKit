@@ -7,6 +7,7 @@ import re
 import logging
 from lxml import etree as ET
 
+from ..skin.generated import KINDS
 from ..utils.validation import find_font_line_in_include, resolve_include_content
 from ..utils.xml import PARSER
 from ..validation.include import resolve_include_file
@@ -71,11 +72,14 @@ class NavigationMixin(CheckerMixin):
         return location or False
 
     def _definition_location(self, name, folder, kinds=None):
-        """"path:line" of the first named definition, of a given type if any, else None."""
-        for node in self._get_includes_for_folder(folder):
-            if node.get("name") == name and (kinds is None or node.get("type") in kinds):
-                return "%s:%s" % (node.get("file"), node.get("line"))
-        return None
+        """"path:line" of a definition, a script-written one in shortcuts/ if known; else None."""
+        generated = self.addon.generated
+        nodes = [node for node in self._get_includes_for_folder(folder)
+                 if node.get("name") == name and (kinds is None or node.get("type") in kinds)]
+        own = [node for node in nodes if not generated.script_of(node.get("file") or "")]
+        sources = [source._asdict() for kind in KINDS if kinds is None or kind in kinds
+                   if (source := generated.source_of(kind, name))]
+        return next(("%s:%s" % (node.get("file"), node.get("line")) for node in own + sources + nodes), None)
 
     def _color_location(self, name):
         """"path:line" of the named color in a defaults.xml or colors.xml, else None."""

@@ -104,6 +104,20 @@ class TestGenerated(unittest.TestCase):
         self.assertEqual([name for name in names if generated.script_of(name)], names[:3])
         self.assertIn("Shared", generated.template_words)
 
+    def test_names_lead_to_their_shortcuts_element(self):
+        """An unbuilt name gives the element it comes from; a plain text template only a line."""
+        self._write("shortcuts/generator/part.xmltemplate", 'text\n<include name="Row_{id}"/>')
+        templates = '<templates>\n<template include="row"/></templates>'
+        provider = self._provider("script.skinshortcuts", menus_xml=MENUS, templates_xml=templates)
+        node = provider.addon.return_node("skinshortcuts-template-row", "xml", kinds=("include",))
+        self.assertEqual((node["type"], os.path.basename(node["file"]), node["line"]), ("template", "templates.xml", 2))
+        self.assertIsNone(provider.addon.return_node("skinshortcuts-template-row", "xml", kinds=("variable",)))
+        self.assertIsNone(provider.addon.return_node("skinshortcuts-lost", "xml"))
+        provider = self._provider("script.skinvariables", skinvariables__generator_json={"output": "x.xml"})
+        self.assertEqual(provider.addon.generated.source_of("include", "Row_5").line, 2)
+        self.assertIsNone(provider.addon.return_node("Row_5", "xml"))
+        self.assertIsNone(provider.addon.generated.source_of("include", "skinvariables-home"))
+
     def test_unbuilt_file_gives_a_notice_and_no_rows(self):
         """Names the absent file will define pass every check; others are still errors."""
         controls = ('<include>skinshortcuts-mainmenu</include><include>skinshortcuts-lost</include>'

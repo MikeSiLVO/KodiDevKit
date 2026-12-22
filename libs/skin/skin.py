@@ -12,7 +12,7 @@ from ..utils.infobool import condition_states
 from ..utils.xml import comment_only_lines, get_params, get_root_from_file
 from ..utils.validation import normalize_control_id
 from ..addon.addon import Addon
-from .generated import Generated
+from .generated import KINDS, Generated
 from .maps import SkinMaps
 from .resolution import SkinResolution
 from .resources import SkinResources
@@ -645,45 +645,36 @@ class Skin(Addon):
         return list(self.constant_map.get(folder, {}).keys())
 
     def return_node(self, keyword=None, folder=None, kinds=None):
-        """Return a name's definition from every kind, fonts first, or those a caller picks."""
+        """Return a name's definition, fonts first, or an unbuilt one's shortcuts element."""
         if not keyword or not folder:
             return None
 
-        lookup_name = keyword.split(',')[0] if ',' in keyword else keyword
+        found = self._definitions_named(keyword.split(",")[0], folder)
+        return next((entry for kind, entry in found if kinds is None or kind in kinds), None)
 
-        def wanted(kind):
-            return kinds is None or kind in kinds
+    def _definitions_named(self, name, folder):
+        """Yield kind and lookup result per definition of the name, a shortcuts/ element last."""
+        for font in self.fonts.get(folder, []):
+            if font["name"] == name:
+                yield "font", font
 
-        if wanted("font") and folder in self.fonts:
-            font = next((node for node in self.fonts[folder] if node["name"] == lookup_name), None)
-            if font is not None:
-                return font
-
-        includes_for_folder = self.include_map.get(folder, {})
-        if wanted("include") and lookup_name in includes_for_folder:
-            node, _params, file_path = includes_for_folder[lookup_name]
-            return _definition_entry(lookup_name, node, file_path)
-
-        for kind, table in (("variable", self.variable_map), ("map", self.map_map),
-                            ("default", self.default_map)):
-            entries = table.get(folder, {})
-            if wanted(kind) and lookup_name in entries:
-                node, file_path = entries[lookup_name]
-                return _definition_entry(lookup_name, node, file_path)
+        for kind, table in (("include", self.include_map), ("variable", self.variable_map),
+                            ("map", self.map_map), ("default", self.default_map)):
+            entry = table.get(folder, {}).get(name)
+            if entry:
+                yield kind, _definition_entry(name, entry[0], entry[-1])
 
         for kind, table, sources in (("constant", self.constant_map, self.constant_source_map),
                                      ("expression", self.expression_map, self.expression_source_map)):
-            if wanted(kind) and lookup_name in table.get(folder, {}):
-                source = sources.get(folder, {}).get(lookup_name, (None, 0))
-                return {
-                    "name": lookup_name,
-                    "type": kind,
-                    "content": table[folder][lookup_name],
-                    "file": source[0],
-                    "line": source[1],
-                }
+            if name in table.get(folder, {}):
+                file_path, line = sources.get(folder, {}).get(name, (None, 0))
+                yield kind, {"name": name, "type": kind, "content": table[folder][name], "file": file_path,
+                             "line": line}
 
-        return None
+        for kind in KINDS:
+            source = self.generated.source_of(kind, name)
+            if source and source.content is not None:
+                yield kind, _definition_entry(name, source.content, source.file)
 
     def lookup_skin_map(self, folder, map_name, key, _visited=None):
         """Look up a key: own entries, then the ref chain; the key itself on a miss."""

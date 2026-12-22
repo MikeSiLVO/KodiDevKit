@@ -11,6 +11,8 @@ from lxml import etree as ET
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from libs.skin.generated import Source
+
 
 def _install_stubs():
     """Install fake sublime, sublime_plugin and mdpopups, then import and return kodidevkit."""
@@ -480,16 +482,29 @@ class TestGoToTagKinds(unittest.TestCase):
     """Jump-to-definition narrowed to one kind, skipping a same-named definition of another."""
 
     def setUp(self):
-        """Create a navigator whose rows hold an include and a variable named Logo."""
+        """Create a navigator with an include and a variable named Logo, and a script's Menu."""
         from libs.infoprovider.navigation import NavigationMixin
 
         class Rows(NavigationMixin):
             def _get_includes_for_folder(self, folder):
                 return [{"name": "Logo", "type": "include", "file": "Inc.xml", "line": 3},
-                        {"name": "Logo", "type": "variable", "file": "Var.xml", "line": 9}]
+                        {"name": "Logo", "type": "variable", "file": "Var.xml", "line": 9},
+                        {"name": "Menu", "type": "include", "file": "Built.xml", "line": 5}]
 
         self.nav = Rows.__new__(Rows)
-        self.nav.addon = types.SimpleNamespace(fonts={}, colors=[], path="/skin")
+        self.sources = {}
+        generated = types.SimpleNamespace(script_of=lambda path: "script.x" if path == "Built.xml" else None,
+                                          source_of=lambda *key: self.sources.get(key))
+        self.nav.addon = types.SimpleNamespace(fonts={}, colors=[], path="/skin", generated=generated)
+
+    def test_script_written_name_goes_to_its_shortcuts_file(self):
+        """The skin's own definition wins, then the shortcuts file, then the written file."""
+        self.assertEqual(self.nav.go_to_tag("Menu", "16x9", kinds=("include",)), "Built.xml:5")
+        for name in ("Menu", "Unbuilt", "Logo"):
+            self.sources["include", name] = Source("menus.xml", 7)
+        self.assertEqual([self.nav.go_to_tag(name, "16x9") for name in ("Menu", "Unbuilt", "Logo")],
+                         ["menus.xml:7", "menus.xml:7", "Inc.xml:3"])
+        self.assertFalse(self.nav.go_to_tag("Unbuilt", "16x9", kinds=("variable",)))
 
     def test_any_kind_finds_the_first(self):
         self.assertEqual(self.nav.go_to_tag("Logo", "16x9"), "Inc.xml:3")
