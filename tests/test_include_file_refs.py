@@ -258,6 +258,76 @@ class TestCheckFileReportsIt(unittest.TestCase):
         self.assertEqual(len(found), 1)
 
 
+class TestResourceIncludes(unittest.TestCase):
+    """Include calls into a resource add-on, installed beside the skin or not."""
+
+    URL = "resource://resource.skin.kit/includes/Kit.xml"
+
+    def setUp(self):
+        """Set up a Kodi 22 skin whose window calls an include from a resource add-on."""
+        self.addons = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.addons, ignore_errors=True)
+        self._write("skin.test/addon.xml", ADDON_XML.replace("<extension", '<requires><import addon="xbmc.gui" '
+                                                                          'version="5.18.0"/></requires><extension', 1))
+        self._write("skin.test/16x9/Includes.xml", "<includes/>")
+        self._write("skin.test/16x9/Home.xml",
+                    f'<window><controls><include file="{self.URL}">Frame</include></controls></window>')
+
+    def _write(self, rel, text):
+        """Write a file under the temporary add-ons folder, making its folders."""
+        path = os.path.join(self.addons, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf8") as f:
+            f.write(text)
+
+    def _run(self, **settings):
+        """Rule and subject of the include and include file rows, and the add-on's notices."""
+        provider = InfoProvider()
+        provider.settings = settings
+        provider.addon = Skin(path=os.path.join(self.addons, "skin.test"), settings=settings)
+        rows = provider.check_includes() + provider.check_values()
+        kept = [(r["rule"], r["subject"]) for r in rows if r["rule"].startswith("includes.") or "include-file" in r["rule"]]
+        return sorted(kept), [notice for notice in provider.addon.notices if "resource.skin.kit" in notice]
+
+    def test_installed_add_on_supplies_its_includes(self):
+        """The called file's names are defined, and none of its own are reported as unused."""
+        self._write("resource.skin.kit/resources/includes/Kit.xml",
+                    '<includes><include name="Frame"><control type="label"/></include><include name="Other">'
+                    '<control type="label"/></include><variable name="V"><value>x</value></variable></includes>')
+        self.assertEqual(self._run(), ([], []))
+        self._write("skin.test/16x9/Home.xml", f'<window><controls><include file="{self.URL}">Frame</include>'
+                                               '<include>Gone</include></controls></window>')
+        self.assertEqual(self._run(), ([("includes.undefined", "Gone")], []))
+
+    def test_add_on_that_is_not_installed(self):
+        """Without the add-on the call is a notice, not an undefined include."""
+        rows, notices = self._run()
+        self.assertEqual(rows, [])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("resource.skin.kit is not installed", notices[0])
+
+    def test_add_on_under_the_kodi_folders(self):
+        """The add-on is also found in the addons folder of kodi_path and of userdata_folder."""
+        kodi = os.path.join(self.addons, "kodi")
+        self._write("kodi/portable_data/addons/resource.skin.kit/resources/includes/Kit.xml",
+                    '<includes><include name="Frame"><control type="label"/></include></includes>')
+        self.assertEqual(self._run(kodi_path=kodi, portable_mode=True), ([], []))
+        home = os.path.join(kodi, "portable_data")
+        self.assertEqual(self._run(userdata_folder=home), ([], []))
+        self.assertEqual(self._run(userdata_folder=os.path.join(home, "userdata") + os.sep), ([], []))
+        self.assertEqual(len(self._run(kodi_path=kodi)[1]), 1)
+
+    def test_calls_kodi_loads_nothing_from(self):
+        """A missing file, an older release and a load under <includes> are errors."""
+        os.makedirs(os.path.join(self.addons, "resource.skin.kit", "resources"))
+        missing = ("xml.missing-include-file", self.URL)
+        self.assertIn(missing, self._run()[0])
+        self.assertIn(missing, self._run(kodi_release="omega")[0])
+        self._write("skin.test/16x9/Home.xml", "<window/>")
+        self._write("skin.test/16x9/Includes.xml", f'<includes><include file="{self.URL}"/></includes>')
+        self.assertEqual(self._run(), ([missing], []))
+
+
 class TestDefaultFolderFallback(unittest.TestCase):
     """Includes.xml and Font.xml an xml folder lacks, taken from the default folder."""
 

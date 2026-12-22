@@ -23,6 +23,7 @@ if not logger.handlers:
     logger.addHandler(logging.NullHandler())
 logger.propagate = True
 
+RESOURCE_SCHEME = "resource://"
 
 
 def _has_content(node, commented):
@@ -156,6 +157,9 @@ class Skin(Addon):
         # files include calls name, which Kodi loads once a window resolves the call
         self.window_calls: dict[str, dict[str, list[str]]] = {}
         self.called_files: dict[str, list[str]] = {}
+        # files loaded from resource add-ons; names called from an absent one, or before Kodi 22
+        self.resource_files: set[str] = set()
+        self.unloaded_names: set[str] = set()
 
         self.include_usages: dict = {}
         self._include_usages_built = False
@@ -427,13 +431,31 @@ class Skin(Addon):
         logger.debug("update_include_list COMPLETE: %d include files loaded, duration=%.3fs", total_files, duration)
 
     def _called_files(self, root, folder):
-        """Include files the tree's include calls name, which Kodi loads as it resolves a call."""
+        """Include files the tree's calls name; notes resource ones, and names it can't load."""
         if root is None:
             return []
         # a direct child of <includes> is a load, not a call
         calls = root.xpath("./*//include[@file]" if root.tag == "includes" else ".//include[@file]")
-        return [os.path.normpath(self._include_file_path(folder, node.get("file")))
-                for node in calls if "$" not in node.get("file")]
+        files = []
+        for node in calls:
+            name = node.get("file")
+            if "$" in name:
+                continue
+            path = self._include_file_path(folder, name)
+            if name.startswith(RESOURCE_SCHEME):
+                path = self.resource_file(name)
+                if path is None:
+                    self.unloaded_names.add((node.get("content") or node.text or "").strip())
+                    continue
+                self.resource_files.add(path)
+            files.append(os.path.normpath(path))
+        return files
+
+    def resource_file(self, url):
+        """Path of a resource add-on's file; None before Kodi 22 or without the add-on here."""
+        addon_id, _, name = url[len(RESOURCE_SCHEME):].partition("/")
+        folder = self.installed_addon(addon_id) if self.targets_release("piers") else None
+        return os.path.normpath(os.path.join(folder, "resources", name)) if folder else None
 
     def _include_file_path(self, folder, name):
         """Path Kodi opens for an include file: the xml folder's own, else the default folder's."""
@@ -461,7 +483,7 @@ class Skin(Addon):
         loads = self.file_loads[folder].setdefault(xml_file, set())
         if xml_file in self._loading or () in loads or conditions in loads:
             return None
-        if not os.path.exists(xml_file) or not is_inside(xml_file, self.path):
+        if not os.path.exists(xml_file) or not (xml_file in self.resource_files or is_inside(xml_file, self.path)):
             logger.info("Could not find include file %s", xml_file)
             return None
 

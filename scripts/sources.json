@@ -75,6 +75,13 @@
     ]
   },
   {
+    "symbol": "libs/skin/skin.py:Skin.resource_file",
+    "kodi": [
+      "xbmc/guilib/GUIIncludes.cpp:CGUIIncludes::ResolveIncludes",
+      "xbmc/filesystem/ResourceFile.cpp:CResourceFile::TranslatePath"
+    ]
+  },
+  {
     "symbol": "libs/skin/index.py:<module>",
     "kodi": [
       "xbmc/guilib/guiinfo/GUIInfoLabel.cpp:LocalizeReplacer",

@@ -53,11 +53,31 @@ def resolve_include_file(addon, folder, filename):
     return None, near
 
 
-def check_include_file_ref(addon, folder, ref):
-    """Check an `<include file>` Kodi cannot load, as an issue without the caller's location."""
+def _resource_problem(addon, ref, called):
+    """Why Kodi loads nothing from a resource file; None if it does or, with a notice, unknown."""
+    if not called:
+        return (f"Include file '{ref}' loads nothing under <includes>; Kodi takes resource:// only in an include "
+                f"call, such as <include file=\"{ref}\">Name</include>")
+    if not addon.targets_release("piers"):
+        return f"Include file '{ref}' needs {addon.release_label('piers')}; {addon.release_label(addon.api_version)} loads nothing from it"
+    path = addon.resource_file(ref)
+    if path:
+        return None if os.path.isfile(path) else f"Missing include file '{ref}'"
+    addon.add_notice(f"{ref.split('/')[2]} is not installed beside the skin or under kodi_path or userdata_folder, "
+                     f"so {ref} and the includes called from it were not checked")
+    return None
+
+
+def check_include_file_ref(addon, folder, ref, called=False):
+    """Check an `<include file>`: an issue without a line if it can't load, a notice if unknown."""
     ref = (ref or "").strip()
     if not ref or "$" in ref or RUNTIME_INCLUDE_FILE.match(ref) or is_runtime_generated_file(ref):
         return None
+
+    if ref.startswith("resource://"):
+        problem = _resource_problem(addon, ref, called)
+        return create_issue(problem, name=ref, identifier=ref, type="include", severity=SEVERITY_ERROR,
+                            rule="xml.missing-include-file", subject=ref) if problem else None
 
     path, actual = resolve_include_file(addon, folder, ref)
     if path:
@@ -341,7 +361,8 @@ class ValidationInclude:
         ]
         issues.extend(reference_issues(
             self.addon, folder, "include", refs, include_definitions,
-            skip=lambda name: not name.strip() or name.startswith("$") or self._is_runtime_include(name)))
+            skip=lambda name: not name.strip() or name.startswith("$") or name in self.addon.unloaded_names or
+            self._is_runtime_include(name)))
         self._explain_unused(folder, issues)
         issues.extend(shadowed_issues(
             self.addon, folder,

@@ -91,10 +91,10 @@ class TooltipMixin(CheckerMixin):
         return "".join(dict.fromkeys(rows))
 
     def return_addon_label(self, addon_id, label_id):
-        """HTML rows for an $ADDON[id label] string, from the addon alongside or under kodi_path."""
+        """HTML rows for an $ADDON[id label] string, from where that addon is installed."""
         if not label_id.isdigit():
             return ""
-        addon_path = self._installed_addon_path(addon_id)
+        addon_path = self.addon.installed_addon(addon_id) if self.addon else None
         if not addon_path:
             return f"<i>Addon not found: {addon_id}</i>"
 
@@ -105,19 +105,6 @@ class TooltipMixin(CheckerMixin):
             if hit:
                 rows += _label_row(lang_folder, addon_id, hit)
         return rows or f"<i>Label {label_id} not found in {addon_id}</i>"
-
-    def _installed_addon_path(self, addon_id):
-        """Folder of an installed addon, beside the loaded one or under kodi_path, or None."""
-        candidates = []
-        if self.addon and self.addon.path:
-            addons_dir = os.path.dirname(os.path.normpath(self.addon.path))
-            candidates.append(os.path.join(addons_dir, addon_id))
-        kodi_path = self.settings.get("kodi_path", "")
-        if kodi_path:
-            portable = self.settings.get("portable_mode", False)
-            sub = ("portable_data", "addons") if portable else ("addons",)
-            candidates.append(os.path.join(kodi_path, *sub, addon_id))
-        return next((p for p in candidates if os.path.isdir(p)), None)
 
     def get_po_files(self):
         """Get the engine's PO files, with a live Kodi instance's ahead of them."""

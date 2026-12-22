@@ -106,10 +106,13 @@ Checks `<include>Name</include>` and `<include content="Name">` references again
 - Include defined twice. Kodi uses the first definition.
 - Include with `<param>` children but no `<definition>`. Kodi ignores it.
 - `<include file="...">` naming a file that is missing, differs only by case, or lies outside the skin folder.
+- `<include file="resource://...">` on a release before Kodi 22 (Piers), or as a load under `<includes>` instead of an include call.
 - An `Includes.xml` named with different case. Kodi looks for `Includes.xml` exactly.
 - A skin that the checked Kodi release's [Skin Shortcuts version](skinshortcuts.md#v2-vs-v3) cannot serve.
 
 **Runtime names:** References to `skinshortcuts-*`, `skinvariables-*` and `script-*-includes` are never reported as undefined, and neither is a missing `<include file="script-*-includes.xml">`. Add-ons write these at runtime.
+
+**Resource add-ons:** The includes a call such as `<include file="resource://resource.skin.kit/includes/Kit.xml">Frame</include>` loads are read from the add-on when it is installed beside the skin, or in the `addons` folder under [`kodi_path`](settings.md#kodi-connection) or `userdata_folder`. When it is not, the report says those includes were not checked.
 
 **SkinShortcuts template scanning:** An include name written as a whole word in the template, in text or in any attribute other than `condition` and `name`, counts as a reference. A name inside `$PROPERTY[...]`, `$VAR[...]` or another lookup does not.
 

@@ -128,6 +128,20 @@ class Addon:
         """The `resources/language` folder."""
         return os.path.join(self.path, "resources", "language")
 
+    def installed_addon(self, addon_id):
+        """Folder of an installed addon, beside this one or in the Kodi folders set, or None."""
+        folders = [os.path.dirname(os.path.normpath(self.path))]
+        userdata = (self.settings.get("userdata_folder") or "").rstrip("/\\")
+        if userdata:
+            # the setting may name Kodi's home folder or the userdata folder in it
+            folders += [os.path.join(home, "addons") for home in (userdata, os.path.dirname(userdata))]
+        kodi_path = self.settings.get("kodi_path")
+        if kodi_path:
+            portable = ["portable_data"] if self.settings.get("portable_mode") else []
+            folders.append(os.path.join(kodi_path, *portable, "addons"))
+        paths = [os.path.join(folder, addon_id) for folder in folders]
+        return next((path for path in paths if os.path.isdir(path)), None)
+
     @property
     def changelog_path(self):
         """Path to `changelog.txt`."""

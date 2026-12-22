@@ -249,11 +249,11 @@ class CheckerMixin:
         return cache[folder][1]
 
     def _reported(self, category, issues):
-        """Drop generated-file rows, move rows to their tag's first line, mark kdk-ignore mutes."""
+        """Drop generated and resource file rows, move rows to a tag's first line, mark mutes."""
         kept = []
         for issue in issues:
             path, line = issue.get("file") or "", issue.get("line") or 0
-            if is_runtime_generated_file(path):
+            if is_runtime_generated_file(path) or path in getattr(self.addon, "resource_files", ()):
                 continue
             first = tag_start_line(path, line) if line and path.lower().endswith(".xml") else line
             kept.append({**issue, "line": first} if first != line else issue)
@@ -497,7 +497,8 @@ class CheckerMixin:
             listitems.append(obsolete)
 
         for node in root.xpath(".//include[@file]"):
-            issue = check_include_file_ref(self.addon, folder, node.attrib["file"])
+            called = node.getparent().tag != "includes"
+            issue = check_include_file_ref(self.addon, folder, node.attrib["file"], called)
             if issue:
                 issue["line"] = node.sourceline
                 listitems.append(issue)

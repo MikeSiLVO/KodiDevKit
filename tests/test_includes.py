@@ -344,6 +344,7 @@ class TestParamSubstitutionWithSkin(unittest.TestCase):
         skin.shadowed_defs = {folder: []}
         skin.include_files = {folder: []}
         skin.called_files = {folder: []}
+        skin.resource_files = set()
         skin.file_loads = {folder: {}}
         skin._loading = []
         skin._resolver = None
