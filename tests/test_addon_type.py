@@ -129,6 +129,14 @@ class TestAddonWindows(unittest.TestCase):
                                             'ListItem.Label]</label></control>')
         self.assertEqual([self._rows(check) for check in ("variable", "map", "include")], [[], [], []])
 
+    def test_include_files_come_from_the_active_skin(self):
+        """An include file an add-on's window calls gives no row, a resource add-on's neither."""
+        calls = "".join(f'<include file="{name}">Frame</include>' for name in ("Extra.xml", "resource://resource.skin.kit/a.xml"))
+        self._window("default/1080i/a.xml", calls)
+        provider = InfoProvider()
+        provider.init_addon(self.path)
+        self.assertEqual(provider.check_values(), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -499,7 +499,8 @@ class CheckerMixin:
         if obsolete:
             listitems.append(obsolete)
 
-        for node in root.xpath(".//include[@file]"):
+        # Kodi takes an add-on window's include files from the active skin
+        for node in root.xpath(".//include[@file]") if self.addon.type == "skin" else []:
             called = node.getparent().tag != "includes"
             issue = check_include_file_ref(self.addon, folder, node.attrib["file"], called)
             if issue:
