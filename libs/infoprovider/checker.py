@@ -374,12 +374,10 @@ class CheckerMixin:
         if progress_callback:
             progress_callback(f"Validating {total_files} XML files...")
 
-        for index, path in enumerate(xml_files, 1):
+        for index, (path, issues) in enumerate(zip(xml_files, self._issues_by_file(xml_files)), 1):
             if progress_callback:
-                progress_callback(f"Validating {os.path.basename(path)} ({index}/{total_files})...")
-            result = self._file_issues(path)
-            if result:
-                listitems.extend(result)
+                progress_callback(f"Validated {os.path.basename(path)} ({index}/{total_files})...")
+            listitems.extend(issues or [])
 
         listitems = self._reported("XML Validation", deduplicate_issues(merge_include_issues(listitems)))
         listitems += self.get_suppressions().faults_in()
@@ -388,6 +386,11 @@ class CheckerMixin:
             progress_callback(f"Complete: {len(listitems)} XML validation issues found")
 
         return listitems
+
+    def _issues_by_file(self, paths):
+        """Yield the issues of each file in order, None for an excluded one."""
+        for path in paths:
+            yield self._file_issues(path)
 
     def _can_resolve(self) -> bool:
         """Whether the addon is a Skin carrying a resolver."""
