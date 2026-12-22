@@ -113,12 +113,15 @@ class Addon:
         return self.xml_folders[0]
 
     def load_xml_folders(self):
-        """Load the Default/720p or 1080i skin folder when the addon has one."""
-        paths = [os.path.join(self.path, "resources", "skins", "Default", "720p"),
-                 os.path.join(self.path, "resources", "skins", "Default", "1080i")]
-        folder = check_paths(paths)
-        if folder:
-            self.xml_folders.append(folder)
+        """Load each window folder under `resources/skins/<name>`, the default skin's first."""
+        base = os.path.join("resources", "skins")
+        names = sorted(folder_entries(os.path.join(self.path, base)), key=lambda name: (name.lower() != "default", name))
+        for name in names:
+            for entry in sorted(folder_entries(os.path.join(self.path, base, name))):
+                folder = os.path.join(base, name, entry)
+                files = folder_entries(os.path.join(self.path, folder))
+                if entry != "media" and any(file.endswith(".xml") for file in files):
+                    self.xml_folders.append(folder)
 
     @property
     def lang_path(self):
@@ -143,8 +146,9 @@ class Addon:
 
     @property
     def media_path(self):
-        """The skin's `Default/media` folder."""
-        return os.path.join(self.path, "resources", "skins", "Default", "media")
+        """The `media` folder beside the first xml folder, `Default/media` when there is none."""
+        folder = self.xml_folders[0] if self.xml_folders else os.path.join("resources", "skins", "Default", "720p")
+        return os.path.join(self.path, os.path.dirname(folder), "media")
 
     @staticmethod
     def by_project(path, settings):

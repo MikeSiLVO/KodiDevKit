@@ -190,7 +190,9 @@ class ValidationLabel:
         return skin_ids, core_ids
 
     def _reference_issues(self, refs, faults):
-        """Rows for label ids no strings.po defines, and skin ids outside the range Kodi reads."""
+        """Rows for undefined label ids, skin ids outside Kodi's range, add-on ids not in $ADDON."""
+        if self.addon.type != "skin":
+            return self._addon_reference_issues(refs, faults)
         skin_ids, core_ids = self._defined_ids(faults)
         defined = skin_ids | core_ids
         # from Kodi 22 on a skin's own strings are read only in 31000-31999
@@ -212,4 +214,20 @@ class ValidationLabel:
             ref["severity"] = SEVERITY_ERROR
             ref["subject"] = ref["name"]
             rows.append(ref)
+        return rows
+
+    def _addon_reference_issues(self, refs, faults):
+        """Rows for label ids in an add-on's windows that are not Kodi's nor the active skin's."""
+        own_ids, core_ids = self._defined_ids(faults)
+        rows = []
+        for ref in refs:
+            name = ref["name"]
+            if "#" + name in core_ids or (name.isdigit() and 31000 <= int(name) <= 31999):
+                continue
+            message = f"Label not defined: {name}"
+            if "#" + name in own_ids:
+                message += (f". It is a string of this add-on, which its windows read only as "
+                            f"$ADDON[{self.addon.name} {name}]")
+            rows.append({**ref, "message": message, "rule": "labels.undefined", "severity": SEVERITY_ERROR,
+                         "subject": name})
         return rows

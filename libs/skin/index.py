@@ -398,6 +398,13 @@ class _SkinFiles:
         return "missing", None
 
 
+def _in_addon(status, detail, bundled):
+    """Classification of an add-on window's image; external when the active skin may have it."""
+    if not bundled or status == "missing":
+        return "external", None
+    return ("case_mismatch_unbundled" if status == "case_mismatch" else status), detail
+
+
 def _defined_type(node, tag):
     """Control type an element with an id defines, or None when it defines no control."""
     if tag in _CONTROL_TAGS:
@@ -479,9 +486,10 @@ class SkinIndex:
         if getattr(self.skin, 'resolver', None):
             self._expand_window_ids(index, progress_callback)
         else:
-            # an addon window has no includes of its own to expand
+            # an addon window's includes are the active skin's, which may define any id
             for folder in self.skin.xml_folders:
                 index['window_expanded_ids'][folder] = dict(index['window_base_ids'].get(folder, {}))
+                index['unexpanded_files'][folder] = {f for f, calls in index['window_includes'][folder].items() if calls}
         if progress_callback:
             progress_callback(f"Index built successfully ({file_count} files processed)")
         logger.info("OK: Validation index built successfully (%d files + includes processed)", file_count)
@@ -506,6 +514,7 @@ class SkinIndex:
             'window_base_ids': {folder: {} for folder in folders},
             'window_expanded_ids': {folder: {} for folder in folders},
             'non_window_files': {folder: set() for folder in folders},
+            'unexpanded_files': {folder: set() for folder in folders},
             'custom_modeless_files': {folder: set() for folder in folders},
             'custom_windows': {folder: {} for folder in folders},
             'custom_dialog_files': {folder: set() for folder in folders},
@@ -786,21 +795,26 @@ class SkinIndex:
         """Check referenced images and texture bundles on disk so image validation needs no I/O."""
         if progress_callback:
             progress_callback("Checking image files on disk...")
-        files = _SkinFiles(self.skin.path)
+        skin_files = None if self.skin.type == "python" else _SkinFiles(self.skin.path)
         index['image_files_checked'] = {}
-        index['xbt_beside_sources'], index['xbt_unreadable'] = files.bundle_faults()
+        index['xbt_beside_sources'], index['xbt_unreadable'] = skin_files.bundle_faults() if skin_files else ([], [])
 
         total_images = sum(len(imgs) for folder_imgs in index['images_referenced'].values()
                            for imgs in folder_imgs.values())
         checked_count = 0
         for folder, images_dict in index['images_referenced'].items():
             checked = index['image_files_checked'][folder] = {}
+            # an addon window adds the skins folder it sits in to Kodi's image paths
+            files = skin_files or _SkinFiles(os.path.join(self.skin.path, os.path.dirname(folder)))
             for image_path in images_dict:
                 checked_count += 1
                 if progress_callback and total_images > 100 and checked_count % 50 == 0:
                     progress_callback(f"Checking images... ({checked_count}/{total_images})")
                 normalized = _skin_relative(image_path)
-                status, detail = files.classify(normalized, not image_path.startswith("special://skin/"))
+                bundled = not image_path.startswith("special://skin/")
+                status, detail = files.classify(normalized, bundled)
+                if not skin_files:
+                    status, detail = _in_addon(status, detail, bundled)
                 checked[image_path] = {'status': status, 'detail': detail, 'normalized': normalized}
         logger.info(f"  -> Checked {checked_count} unique image references")
 

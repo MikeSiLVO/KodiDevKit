@@ -12,6 +12,19 @@
     ]
   },
   {
+    "symbol": "libs/addon/addon.py:Addon.load_xml_folders",
+    "kodi": [
+      "xbmc/interfaces/legacy/WindowXML.cpp:WindowXML::WindowXML",
+      "xbmc/addons/Skin.cpp:CSkinInfo::GetSkinPath"
+    ]
+  },
+  {
+    "symbol": "libs/addon/repository.py:version_key",
+    "kodi": [
+      "xbmc/addons/AddonVersion.cpp:CAddonVersion::CompareComponent"
+    ]
+  },
+  {
     "symbol": "libs/addon/translations.py:broken_strings",
     "kodi": [
       "xbmc/utils/POUtils.cpp:CPODocument::GetNextEntry"
@@ -68,6 +81,13 @@
       "xbmc/GUIInfoManager.cpp:CGUIInfoManager::TranslateSingleString",
       "xbmc/interfaces/builtins/GUIControlBuiltins.cpp:ShiftPage",
       "xbmc/input/WindowTranslator.cpp:CWindowTranslator::TranslateWindow"
+    ]
+  },
+  {
+    "symbol": "libs/skin/index.py:SkinIndex._check_image_files",
+    "kodi": [
+      "xbmc/interfaces/legacy/WindowXML.cpp:WindowXML::AllocResources",
+      "xbmc/guilib/TextureManager.cpp:CGUITextureManager::GetTexturePath"
     ]
   },
   {

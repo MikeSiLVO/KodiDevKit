@@ -12,6 +12,10 @@ KodiDevKit validates your skin at two levels: the XML check on save, and a full 
 
 Unused variables and includes are errors, not warnings: the Kodi repo review process blocks PRs with dead definitions.
 
+## Windows of script add-ons
+
+A script or plugin add-on's windows are checked too, in every folder under `resources/skins/`: `Default` in any letter case, and each skin's own, such as `resources/skins/skin.estuary/xml/`. They run inside whatever skin is active, so names only that skin can define give no findings: variables, maps, includes, fonts, window IDs, string IDs 31000-31999, images not in the `media` folder beside the window, and control IDs in a window that calls includes.
+
 ## On-save phantoms vs full reports
 
 KodiDevKit validates in two modes with different defaults:

@@ -279,24 +279,24 @@ class CheckerMixin:
         return self.addon.validation_index
 
     def check_variables(self, progress_callback=None):
-        """Check the skin's variables for undefined, unused or shadowed ones."""
-        if not self.addon:
+        """Check a skin's variables for undefined, unused or shadowed ones; add-ons define none."""
+        if not self._can_resolve():
             return []
 
         checker = ValidationVariable(self.addon)
         return self._reported("Variables", checker.check(progress_callback=progress_callback))
 
     def check_maps(self, progress_callback=None):
-        """Check the skin's maps for malformed, undefined or unused ones."""
-        if not self.addon:
+        """Check a skin's maps for malformed, undefined or unused ones; add-ons define none."""
+        if not self._can_resolve():
             return []
 
         checker = ValidationMap(self.addon)
         return self._reported("Maps", checker.check(progress_callback=progress_callback))
 
     def check_includes(self, progress_callback=None):
-        """Check includes for undefined, unused or shadowed ones and a miscased Includes.xml."""
-        if not self.addon:
+        """Check a skin's includes for undefined, unused, shadowed ones, a miscased Includes.xml."""
+        if not self._can_resolve():
             return []
 
         checker = ValidationInclude(self.addon)

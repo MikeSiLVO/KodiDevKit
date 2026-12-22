@@ -44,9 +44,10 @@ class _ControlScope:
         for ids in self.builtin_controls.values():
             self.defined |= set(ids)
         self.view_ids = {view_id for views in index.get('view_ids', {}).values() for view_id in views}
-        # shared files and non-window roots have no control scope of their own
+        # shared files, non-window roots and unexpanded windows have no control scope of their own
         self.unscoped = (set(index.get('include_files', {}).get(folder, []))
-                         | index.get('non_window_files', {}).get(folder, set()))
+                         | index.get('non_window_files', {}).get(folder, set())
+                         | index.get('unexpanded_files', {}).get(folder, set()))
 
     def finding(self, ref_id, usage, name):
         """Rule and message for a control id the window file cannot reach; None when it can."""
@@ -95,7 +96,9 @@ class ValidationIds:
         if full_id in window_ids_in_skin:
             return None
         if full_id not in self.window_ids:
-            return "ids.undefined-window", f"Window ID not defined: {ref_id}"
+            # an addon window can open the active skin's own windows
+            return None if self.addon.type == "python" else (
+                "ids.undefined-window", f"Window ID not defined: {ref_id}")
         name = self.window_names[self.window_ids.index(full_id)]
         if not name or "script-skinshortcuts-includes.xml" in usage_file.replace("\\", "/").lower():
             return None
