@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if package_dir not in sys.path:
@@ -87,6 +88,16 @@ class TestInfoNames(unittest.TestCase):
         found, provider = self.unknown_infos(os.path.join(self.root, "xbmc"))
         self.assertEqual((found, provider.info_source), (["ListItem.NewInfo"], "snapshot"))
         self.assertTrue(any("could not be read" in n for n in provider.addon.notices))
+
+    def test_the_notice_leaves_the_path_out(self):
+        """A source file that fails to open gives the system's reason without the path."""
+        path = self.write("xbmc/xbmc/GUIInfoManager.cpp", SOURCE)
+        error = PermissionError(13, "Permission denied", path)
+        with unittest.mock.patch("libs.infoprovider.checker.from_tree", side_effect=error):
+            _, provider = self.unknown_infos(os.path.join(self.root, "xbmc"))
+        notice = next(n for n in provider.addon.notices if "could not be read" in n)
+        self.assertIn("(Permission denied)", notice)
+        self.assertNotIn(self.root, notice)
 
 
 if __name__ == "__main__":

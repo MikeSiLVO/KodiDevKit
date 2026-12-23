@@ -100,7 +100,9 @@ class CheckerMixin:
             found = from_tree(kodi_path) if kodi_path else None
         except (OSError, ValueError) as e:
             if self.addon:
-                self.addon.add_notice(f"Info names in {kodi_path} could not be read ({e}), "
+                # OSError text holds the path; notices reach public comments
+                reason = e.strerror if isinstance(e, OSError) else e
+                self.addon.add_notice(f"Info names in the kodi_path source could not be read ({reason}), "
                                       f"so the bundled list is used")
             found = None
         self.info_source = "snapshot" if found is None else "checkout"
