@@ -247,6 +247,11 @@ def _and_terms(condition):
     return [_normalized(term) for term in terms if term.strip()]
 
 
+def _negated(term):
+    """Negated form of a normalized condition: x for !x, !x for x."""
+    return term[1:] if term.startswith("!") else "!" + term
+
+
 def _animates_out(control):
     """True when the control has a Hidden or VisibleChange animation; it draws while one plays."""
     for anim in control.iterfind("animation"):
@@ -258,7 +263,7 @@ def _animates_out(control):
 
 
 def _false_where_drawn(node):
-    """Conditions false wherever the node draws: negated terms of <visible>s hiding it at once."""
+    """Conditions false wherever an image draws: negated terms of <visible>s hiding it at once."""
     false = set()
     for ancestor in node.iterancestors():
         # inside a layout or content item, ListItem reads another item than the controls around it
@@ -267,7 +272,7 @@ def _false_where_drawn(node):
         if ancestor.tag != "control" or _animates_out(ancestor):
             continue
         for visible in ancestor.iterfind("visible"):
-            false.update(term[1:] if term.startswith("!") else "!" + term for term in _and_terms(visible.text or ""))
+            false.update(map(_negated, _and_terms(visible.text or "")))
     return frozenset(false)
 
 
@@ -309,7 +314,8 @@ def _variable_images(text, variables, owner=None, depth=0, ruled_out=frozenset()
     node, file_path = variables[match.group(1)]
     for value, picked, passed in _reachable_values(node, ruled_out, false_here):
         use = owner if tail else {'file': file_path, 'line': value.sourceline or 0, 'tag': 'value'}
-        yield from _variable_images(head + picked + tail, variables, use, depth + 1, ruled_out | passed, false_here)
+        false_now = false_here.union(map(_negated, _and_terms(value.get("condition") or "")))
+        yield from _variable_images(head + picked + tail, variables, use, depth + 1, ruled_out | passed, false_now)
 
 
 def _reachable_values(variable, ruled_out, false_here):
@@ -317,11 +323,14 @@ def _reachable_values(variable, ruled_out, false_here):
     passed = set()
     for value in _kept_values(variable):
         condition = value.get("condition") or ""
-        own = _condition_subjects(condition)
+        own, terms = _condition_subjects(condition), _and_terms(condition)
         text = (value.text or "").strip()
         # empty gives an empty texture; one testing what an earlier pick ruled out may never pair
-        if text and not own & ruled_out and _normalized(condition) not in false_here:
+        if text and not own & ruled_out and false_here.isdisjoint(terms):
             yield value, text, frozenset(passed)
+        # a value whose every term holds is always taken over the ones after it
+        if terms and false_here.issuperset(map(_negated, terms)):
+            return
         passed |= own
 
 

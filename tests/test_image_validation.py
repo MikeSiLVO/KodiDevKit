@@ -161,6 +161,21 @@ class TestImageValidation(ValidationTestCase):
         rows = {(i["rule"], i["line"], i["subject"]) for i in self._build_checker().check() if i.get("file")}
         self.assertEqual(rows, {("images.missing", 5, "gone.png"), ("images.missing", 7, "gone.png")})
 
+    def test_variable_values_that_never_draw_together(self):
+        """Values are not joined into a path when their conditions, or a <visible>, exclude it."""
+        with open(os.path.join(self.test_dir, "16x9", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write('<includes><variable name="Set"><value condition="Skin.HasSetting(Color)">color/</value>'
+                    '<value>plain/</value></variable>'
+                    '<variable name="On"><value condition="Skin.HasSetting(Color) + ListItem.IsFolder">on/</value></variable>'
+                    '<variable name="Off"><value condition="!Skin.HasSetting(Color)">off/</value></variable></includes>')
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write('<window><controls><control type="image"><texture>$VAR[Set]$VAR[On]a.png</texture></control>'
+                    '<control type="image"><texture>$VAR[Set]$VAR[Off]b.png</texture></control>'
+                    '<control type="image"><visible>Skin.HasSetting(Color)</visible><texture>$VAR[Set]c.png</texture>'
+                    '</control><control type="image"><texture>$VAR[Set]d.png</texture></control></controls></window>')
+        found = sorted(i["subject"] for i in self._build_checker().check() if i["rule"] == "images.missing")
+        self.assertEqual(found, ["color/c.png", "color/d.png", "color/on/a.png", "plain/d.png", "plain/off/b.png"])
+
     def test_file_outside_media_is_found_only_through_special_skin(self):
         """A file outside media/ is found through special://skin/; bare, it is a wrong path."""
         os.makedirs(os.path.join(self.test_dir, "backgrounds"))
