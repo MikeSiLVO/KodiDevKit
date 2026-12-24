@@ -69,14 +69,39 @@ class TestImageValidation(ValidationTestCase):
         missing_issues = [i for i in issues if "missing" in i.get("message", "").lower()]
         self.assertTrue(len(missing_issues) > 0, "Should detect missing image file")
 
-    def test_dash_and_noop_are_not_empty(self):
-        """'-' and 'noop' as a texture get their own message, not a missing file."""
+    def test_dash_noop_and_none_are_not_empty(self):
+        """'-', 'noop' and 'none' as a texture get their own message, not a missing file."""
         with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
             f.write('<window><controls><control type="image"><texture>-</texture></control>'
-                    '<control type="image"><texture>noop</texture></control></controls></window>')
+                    '<control type="image"><texture>noop</texture></control>'
+                    '<control type="image"><texture fallback="-">none</texture></control></controls></window>')
         messages = sorted(i["message"] for i in self._build_checker().check() if i.get("file"))
-        self.assertEqual(messages, ["'-' is not an empty texture in Kodi; leave the value empty",
-                                    "'noop' is not an empty texture in Kodi; leave the value empty"])
+        advice = "is not an empty texture in Kodi; leave the value empty"
+        self.assertEqual(messages, [f"'-' in @fallback {advice}"] + [
+            f"'{name}' {advice}. A fallback image, if set, shows either way" for name in ("-", "none", "noop")])
+
+    def test_double_slash(self):
+        """A doubled slash fails for an image in media/, not for a file no bundle holds."""
+        for rel in ("media/icons/05.png", "media/icons/Big.png", "media/other/deep.png", "extras/back.jpg"):
+            os.makedirs(os.path.join(self.test_dir, os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(self.test_dir, rel), "wb") as f:
+                f.write(b"png")
+        with open(os.path.join(self.test_dir, "16x9", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write('<includes><variable name="Icons"><value>icons/</value></variable></includes>')
+        names = ("$VAR[Icons]\\05.png", "icons//big.png", "icons//deep.png", "icons//gone.png", "icons\\05.png",
+                 "special://skin/extras//back.jpg", "special://skin/media//icons/05.png")
+        with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
+            f.write("<window><controls>" + "".join(f'<control type="image"><texture>{name}</texture></control>'
+                                                   for name in names) + "</controls></window>")
+        rows = {i["subject"]: i for i in self._build_checker().check() if i.get("file")}
+        self.assertEqual({subject: row["rule"] for subject, row in rows.items()},
+                         {"icons/\\05.png": "images.double-slash", "icons//big.png": "images.double-slash",
+                          "icons//deep.png": "images.wrong-path", "icons//gone.png": "images.missing",
+                          "special://skin/media//icons/05.png": "images.special-skin-media"})
+        self.assertEqual(rows["icons/\\05.png"]["severity"], "error")
+        for subject, path in (("icons/\\05.png", "icons/05.png"), ("icons//big.png", "icons/Big.png"),
+                              ("special://skin/media//icons/05.png", "icons/05.png")):
+            self.assertTrue(rows[subject]["message"].endswith(f"'{path}'"), rows[subject]["message"])
 
     def test_variable_images_report_where_the_file_name_is_written(self):
         """Each reachable $VAR value is checked as a path, at the value or texture naming it."""

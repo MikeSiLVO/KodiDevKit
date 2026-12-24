@@ -117,6 +117,13 @@
     ]
   },
   {
+    "symbol": "libs/skin/index.py:_in_skin",
+    "kodi": [
+      "xbmc/guilib/TextureBundleXBT.cpp:CTextureBundleXBT::Normalize",
+      "xbmc/guilib/XBTF.cpp:CXBTFBase::Get"
+    ]
+  },
+  {
     "symbol": "libs/skin/index.py:custom_window",
     "kodi": [
       "xbmc/application/ApplicationSkinHandling.cpp:CApplicationSkinHandling::LoadCustomWindows"

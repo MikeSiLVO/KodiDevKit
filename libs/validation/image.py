@@ -49,7 +49,8 @@ def _finding(status, image_path, attr_suffix, detail):
     """Severity, rule and message for one image use, by its file check result; None if it passes."""
     if status == 'placeholder':
         return (SEVERITY_ERROR, "images.not-empty",
-                f"'{image_path}'{attr_suffix} is not an empty texture in Kodi; leave the value empty")
+                f"'{image_path}'{attr_suffix} is not an empty texture in Kodi; leave the value empty"
+                f"{'' if attr_suffix else '. A fallback image, if set, shows either way'}")
     if status == 'missing':
         return SEVERITY_ERROR, "images.missing", f"Missing image '{image_path}'{attr_suffix}"
     if status == 'packed_only':
@@ -67,6 +68,11 @@ def _finding(status, image_path, attr_suffix, detail):
                 f"'{image_path}'{attr_suffix} is read from disk, but the Kodi repo packs "
                 f"media/ into Textures.xbt, so a repo install finds no file; write it as "
                 f"'{detail}'")
+    if status == 'double_slash':
+        return (SEVERITY_ERROR, "images.double-slash",
+                f"'{image_path}'{attr_suffix} has a doubled slash. The Kodi repo packs media/ into "
+                f"Textures.xbt, where that path matches nothing, so a repo install finds no image; "
+                f"drop the extra slash: '{_as_written(detail)}'")
     if status == 'case_mismatch_unbundled':
         return (SEVERITY_ERROR, "images.unbundled-case-mismatch",
                 f"Case mismatch for '{image_path}'{attr_suffix} (actual '{_as_written(detail)}'); this "
@@ -131,7 +137,7 @@ class ValidationImage:
         status, detail = result.get('status'), result.get('detail')
         if status == 'external':
             return []
-        if status == 'missing' and image_path.strip().lower() in ("-", "noop"):
+        if status == 'missing' and image_path.strip().lower() in ("-", "noop", "none"):
             status = 'placeholder'
         issues = []
         for usage in usages:

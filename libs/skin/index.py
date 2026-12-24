@@ -341,10 +341,13 @@ def _skin_relative(image_path):
     if v.startswith("/") or re.match(r"^[A-Za-z]:/", v):
         return None
     if v.startswith("special://skin/"):
-        return v[len("special://skin/"):].lstrip("/")
-    while v.startswith("./"):
-        v = v[2:]
-    return "media/" + v
+        v = v[len("special://skin/"):].lstrip("/")
+    else:
+        while v.startswith("./"):
+            v = v[2:]
+        v = "media/" + v
+    # a loose file opens despite a doubled slash
+    return re.sub("/{2,}", "/", v)
 
 
 class _SkinFiles:
@@ -397,6 +400,15 @@ class _SkinFiles:
         if candidates:
             return "wrong_path", candidates
         return "missing", None
+
+
+def _in_skin(status, detail, image_path, normalized):
+    """Classification of a skin's image; double_slash when one breaks it once media/ is packed."""
+    # a doubled slash never matches a name in Textures.xbt
+    if status in ("exact", "case_mismatch", "packed_only") and not image_path.startswith("special://skin/") and \
+            "//" in image_path.replace("\\", "/"):
+        return "double_slash", detail or normalized
+    return status, detail
 
 
 def _in_addon(status, detail, bundled):
@@ -819,7 +831,9 @@ class SkinIndex:
                 normalized = _skin_relative(image_path)
                 bundled = not image_path.startswith("special://skin/")
                 status, detail = files.classify(normalized, bundled)
-                if not skin_files:
+                if skin_files:
+                    status, detail = _in_skin(status, detail, image_path, normalized)
+                else:
                     status, detail = _in_addon(status, detail, bundled)
                 checked[image_path] = {'status': status, 'detail': detail, 'normalized': normalized}
         logger.info(f"  -> Checked {checked_count} unique image references")
