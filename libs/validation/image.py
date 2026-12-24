@@ -45,12 +45,22 @@ def _bundle_issues(index):
     return issues
 
 
-def _finding(status, image_path, attr_suffix, detail):
+def _fallback_note(usage):
+    """Note on whether a fallback image shows once the value is empty; blank for an attribute."""
+    if usage.get('attr'):
+        return ""
+    if usage.get('tag') == 'value':
+        return ". A fallback image, if set, shows either way"
+    return ". A fallback image, if set, no longer shows once the tag is empty"
+
+
+def _finding(status, image_path, usage, detail):
     """Severity, rule and message for one image use, by its file check result; None if it passes."""
+    attr_suffix = f" in @{usage['attr']}" if usage.get('attr') else ""
     if status == 'placeholder':
         return (SEVERITY_ERROR, "images.not-empty",
                 f"'{image_path}'{attr_suffix} is not an empty texture in Kodi; leave the value empty"
-                f"{'' if attr_suffix else '. A fallback image, if set, shows either way'}")
+                f"{_fallback_note(usage)}")
     if status == 'missing':
         return SEVERITY_ERROR, "images.missing", f"Missing image '{image_path}'{attr_suffix}"
     if status == 'packed_only':
@@ -144,8 +154,7 @@ class ValidationImage:
             file_path = usage.get('file', '')
             if status == 'missing' and self._in_addon_window(file_path, folder):
                 continue
-            attr = usage.get('attr')
-            found = _finding(status, image_path, f" in @{attr}" if attr else "", detail)
+            found = _finding(status, image_path, usage, detail)
             if found:
                 severity, rule, message = found
                 issues.append({"message": message, "file": file_path, "line": usage.get('line', 0),

@@ -71,14 +71,19 @@ class TestImageValidation(ValidationTestCase):
 
     def test_dash_noop_and_none_are_not_empty(self):
         """'-', 'noop' and 'none' as a texture get their own message, not a missing file."""
+        with open(os.path.join(self.test_dir, "16x9", "Includes.xml"), "w", encoding="utf-8") as f:
+            f.write('<includes><variable name="Icon"><value>None</value></variable></includes>')
         with open(os.path.join(self.test_dir, "16x9", "Home.xml"), "w", encoding="utf-8") as f:
             f.write('<window><controls><control type="image"><texture>-</texture></control>'
                     '<control type="image"><texture>noop</texture></control>'
+                    '<control type="image"><texture>$VAR[Icon]</texture></control>'
                     '<control type="image"><texture fallback="-">none</texture></control></controls></window>')
-        messages = sorted(i["message"] for i in self._build_checker().check() if i.get("file"))
+        messages = {i["message"] for i in self._build_checker().check() if i.get("file")}
         advice = "is not an empty texture in Kodi; leave the value empty"
-        self.assertEqual(messages, [f"'-' in @fallback {advice}"] + [
-            f"'{name}' {advice}. A fallback image, if set, shows either way" for name in ("-", "none", "noop")])
+        self.assertEqual(messages, {
+            f"'-' in @fallback {advice}", f"'None' {advice}. A fallback image, if set, shows either way"} | {
+            f"'{name}' {advice}. A fallback image, if set, no longer shows once the tag is empty"
+            for name in ("-", "none", "noop")})
 
     def test_double_slash(self):
         """A doubled slash fails for an image in media/, not for a file no bundle holds."""
