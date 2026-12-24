@@ -363,7 +363,7 @@
     ]
   },
   {
-    "symbol": "libs/validation/constants.py:enum_problem",
+    "symbol": "libs/validation/constants.py:enum_fault",
     "kodi": [
       "xbmc/guilib/GUIControlFactory.cpp:CGUIControlFactory::Create",
       "xbmc/utils/XMLUtils.cpp:XMLUtils::GetBoolean"

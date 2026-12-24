@@ -43,11 +43,11 @@ from ..validation.constants import (
     is_read_once_copy,
     attribute_bool_problem,
     bracket_problem,
+    enum_fault,
     enum_problem,
     viewtype_problem,
     ALLOWED_MULTI,
     ALLOWED_VALUES,
-    CASE_INSENSITIVE_ENUMS,
     SEVERITY_ERROR,
     SEVERITY_WARNING,
 )
@@ -700,20 +700,17 @@ class ControlChecker:
                 continue
             fault = self._variable_value_fault(value, value_type)
             if fault:
-                self._add_issue(node, f"Variable ${var_name} used in <{tag_name or node.tag}> has invalid "
-                                      f"{fault}: {value}", value, rule="xml.invalid-variable-value",
-                                subject=var_name)
+                self._add_issue(node, f"Variable ${var_name} used in <{tag_name or node.tag}> has invalid {fault}",
+                                value, rule="xml.invalid-variable-value", subject=var_name)
 
     def _variable_value_fault(self, value, value_type):
-        """What a static $VAR value is not for the type, such as "color value"; None if it fits."""
+        """What a static $VAR value is not for the type, as "color value: x"; None if it fits."""
         if value_type == "color":
-            return "color value" if self.is_skin and not self._is_color(value) else None
+            return f"color value: {value}" if self.is_skin and not self._is_color(value) else None
         if value_type in ("int", "position"):
-            return None if self._is_numeric(value, value_type) else "integer value"
-        if value_type in ALLOWED_VALUES:
-            read = value.lower() if value_type in CASE_INSENSITIVE_ENUMS else value
-            return None if read in ALLOWED_VALUES[value_type] else "value"
-        return None
+            return None if self._is_numeric(value, value_type) else f"integer value: {value}"
+        fault = enum_fault(value, value_type) if value_type in ALLOWED_VALUES else None
+        return f"value: {value} ({fault[1]})" if fault else None
 
     def _is_color(self, value):
         """True when the value names a color the skin or Kodi defines, in any theme, or is a hex."""
@@ -738,7 +735,8 @@ class ControlChecker:
             return
         problem = enum_problem(value, value_type, f"{attr_name} attribute" if attr_name else node.tag)
         if problem:
-            self._add_issue(node, problem, value, severity=SEVERITY_ERROR, rule="xml.invalid-value",
+            severity, message = problem
+            self._add_issue(node, message, value, severity=severity, rule="xml.invalid-value",
                             subject=attr_name or node.tag)
 
     def _validate_brackets(self, node, text):

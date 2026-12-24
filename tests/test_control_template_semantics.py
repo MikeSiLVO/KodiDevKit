@@ -99,6 +99,20 @@ class TestControlTemplateSemantics(unittest.TestCase):
             "invalid value for sortorder attribute: Ascending (must be lowercase)",
         ])
 
+    def test_sort_none_works_but_warns(self):
+        """A sortby of none, written or from a $VAR, is a warning that says why it works."""
+        self._write("16x9/Includes.xml", '<includes><variable name="S"><value condition="Player.Playing">none</value>'
+                                         '<value condition="Player.Paused">titel</value><value>title</value></variable></includes>')
+        rows = self._issues("""
+<control type="list"><content sortby="none">plugin://a</content></control>
+<control type="list"><content sortby="$VAR[S]">plugin://b</content></control>""", "piers")
+        why = "(it works, but is not a sort method Kodi knows; an unknown name falls back to no sorting, so leave it empty instead)"
+        self.assertEqual(sorted((r["severity"], r["message"]) for r in rows), [
+            ("warning", f"Variable $S used in <sortby> has invalid value: none {why}"),
+            ("warning", "Variable $S used in <sortby> has invalid value: titel (not a sort method Kodi knows, so the "
+                        "items keep the order the source gives)"),
+            ("warning", f"invalid value for sortby attribute: none {why}")])
+
     def test_auto_max_on_any_control(self):
         """Every control takes an auto size from max, so max is valid everywhere."""
         self._assert_clean("""

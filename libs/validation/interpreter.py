@@ -524,7 +524,7 @@ class XmlInterpreter:
         location, subject = (node.tag, None) if part == PARAM_TEXT else (f"{part} attribute", part)
         problem = enum_problem(value, value_type, location)
         if problem:
-            self._add_issue(node, SEVERITY_ERROR, problem, rule="xml.invalid-value", subject=subject, part=part)
+            self._add_issue(node, *problem, rule="xml.invalid-value", subject=subject, part=part)
 
     def _validate_label_brackets(self, node):
         """Report a label block whose ']' is missing."""

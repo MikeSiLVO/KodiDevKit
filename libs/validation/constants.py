@@ -256,22 +256,25 @@ def attribute_bool_problem(attr, value):
     return None
 
 
-def enum_problem(value, value_type, where):
-    """Why Kodi rejects the value for its enum type, naming the place; None if it accepts it."""
+def enum_fault(value, value_type):
+    """Severity and reason for a value outside its enum type, or None when Kodi accepts it."""
     allowed = ALLOWED_VALUES[value_type]
-    if value_type in CASE_INSENSITIVE_ENUMS:
-        if value.lower() in allowed:
-            return None
-        detail = "allowed: " + ", ".join(sorted(allowed))
-    elif value in allowed:
+    if (value.lower() if value_type in CASE_INSENSITIVE_ENUMS else value) in allowed:
         return None
-    elif value.lower() in allowed:
-        detail = "must be lowercase"
-    elif value_type == "sort":
-        detail = "not a sort method Kodi knows, so the items keep the order the source gives"
-    else:
-        detail = "allowed: " + ", ".join(sorted(allowed))
-    return f"invalid value for {where}: {value} ({detail})"
+    if value.lower() in allowed:
+        return SEVERITY_ERROR, "must be lowercase"
+    if value_type != "sort":
+        return SEVERITY_ERROR, "allowed: " + ", ".join(sorted(allowed))
+    if value.lower() == "none":
+        return SEVERITY_WARNING, ("it works, but is not a sort method Kodi knows; an unknown name falls back to no "
+                                  "sorting, so leave it empty instead")
+    return SEVERITY_ERROR, "not a sort method Kodi knows, so the items keep the order the source gives"
+
+
+def enum_problem(value, value_type, where):
+    """Severity and message for a value outside its enum type, naming the place, or None."""
+    fault = enum_fault(value, value_type)
+    return fault and (fault[0], f"invalid value for {where}: {value} ({fault[1]})")
 
 
 def bracket_problem(tag, text):
