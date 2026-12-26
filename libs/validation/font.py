@@ -6,7 +6,7 @@ import os
 import logging
 import re
 
-from ..utils.files import folder_entries, miscased_name, xml_folder_paths
+from ..utils.files import folder_entries, font_xml_path, miscased_name
 from ..utils.xml import file_needs_expansion, get_root_from_file
 from ..utils.validation import (CallContexts, deduplicate_issues, resolve_param_in_name, skinshortcuts_files,
                                 stage_progress)
@@ -370,9 +370,7 @@ class ValidationFont:
     def _parse_fontsets(self, folder):
         """Parse the folder's fontsets with their fonts, include-supplied ones too."""
         out = []
-        candidates = xml_folder_paths(self.addon.path, folder, self.addon.default_xml_folder,
-                                      "Font.xml", "font.xml")
-        path = next((p for p in candidates if os.path.isfile(p)), None)
+        path = font_xml_path(self.addon.path, folder, self.addon.default_xml_folder)
         if not path:
             return out
 

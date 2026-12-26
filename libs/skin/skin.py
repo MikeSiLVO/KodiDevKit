@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from ..utils.expressions import PARAM_PATTERN, resolve_params_in_text
-from ..utils.files import check_paths, is_inside, xml_folder_paths
+from ..utils.files import check_paths, font_xml_path, is_inside, xml_folder_paths
 from ..utils.infobool import condition_states
 from ..utils.xml import comment_only_lines, get_params, get_root_from_file
 from ..utils.validation import normalize_control_id
@@ -464,8 +464,13 @@ class Skin(Addon):
         paths = xml_folder_paths(self.path, folder, self.default_xml_folder, name)
         return check_paths(paths) or paths[-1]
 
+    def _font_calls(self, folder):
+        """Include files called in the folder's Font.xml, or the default folder's if it has none."""
+        font_file = font_xml_path(self.path, folder, self.default_xml_folder)
+        return self._called_files(get_root_from_file(font_file), folder) if font_file else []
+
     def _load_called_files(self, folder):
-        """Load the files the folder's windows and include files call, window calls scanned once."""
+        """Load the files Font.xml, include files and windows call, window calls scanned once."""
         if folder not in self.window_calls:
             self.window_calls[folder] = {}
             for rel in self.window_files.get(folder, []):
@@ -474,6 +479,8 @@ class Skin(Addon):
                 if root is not None and root.tag != "includes":
                     self.window_calls[folder][path] = self._called_files(root, folder)
         queue = self.called_files[folder]
+        # fonts load before any window, and load order decides which definition of a name wins
+        queue[:0] = self._font_calls(folder)
         queue.extend(called for calls in self.window_calls[folder].values() for called in calls)
         # each load queues the calls in its own bodies
         for called in queue:
@@ -616,13 +623,14 @@ class Skin(Addon):
             self._load_colors_and_fonts()
 
     def _changes_includes(self, path):
-        """True when an edit changes the maps or script-written names; records new window calls."""
+        """True when an edit may change maps or script-written names; records new window calls."""
         if is_inside(path, os.path.join(self.path, "shortcuts")):
             return True
         folder = self.xml_folder_of(path)
         if folder not in self.include_files:
             return False
-        if os.path.normpath(path) in self.include_files[folder]:
+        # Font.xml can call include files, for each folder that borrows it too
+        if os.path.normpath(path) in self.include_files[folder] or os.path.basename(path).lower() == "font.xml":
             return True
         # an untracked file may be an include that just became parseable
         root = get_root_from_file(path)

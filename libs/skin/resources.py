@@ -6,7 +6,7 @@ import logging
 from typing import Dict, List, Generator, Optional, Tuple
 from lxml import etree as ET
 
-from ..utils.files import check_paths, folder_entries, miscased_name, xml_folder_paths
+from ..utils.files import folder_entries, font_xml_path, miscased_name
 from ..utils.xml import file_needs_expansion, get_root_from_file
 
 logger = logging.getLogger(__name__)
@@ -134,8 +134,7 @@ class SkinResources:
         fonts = {}
         font_file = None
         for folder in self.xml_folders:
-            paths = xml_folder_paths(self.skin_path, folder, self.default_folder, "Font.xml", "font.xml")
-            font_file = check_paths(paths)
+            font_file = font_xml_path(self.skin_path, folder, self.default_folder)
             if font_file:
                 fonts[folder] = _font_rows(font_file, folder, resolver)
         return fonts, font_file

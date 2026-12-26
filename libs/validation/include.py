@@ -18,7 +18,7 @@ from ..utils.validation import (
     skinshortcuts_words,
     unread_template_uses,
 )
-from ..utils.files import folder_entries, is_inside, miscased_name
+from ..utils.files import folder_entries, font_xml_path, is_inside, miscased_name
 from ..utils.xml import get_params, get_root_from_file
 from ..utils.expressions import resolve_params_in_text
 from ..utils.infobool import static_value
@@ -289,22 +289,16 @@ class ValidationInclude:
         return refs
 
     def _font_refs(self, folder, progress_callback):
-        """References and padded-name issues for the include calls in the folder's Font.xml."""
-        refs, issues = [], []
-        for fname in ("Font.xml", "font.xml"):
-            font_path = os.path.join(self.addon.path, folder, fname)
-            if not os.path.isfile(font_path):
-                continue
-            if progress_callback:
-                progress_callback(f"Checking fontsets in {fname}...")
-            root = get_root_from_file(font_path)
-            if root is None:
-                continue
-            named, padded = _named_calls(root.iter("include"), font_path)
-            issues += padded
-            refs += [{"line": node.sourceline, "type": "include", "file": font_path, "name": name}
-                     for node, name in named]
-        return refs, issues
+        """References and padded-name issues for include calls in the Font.xml the folder uses."""
+        font_path = font_xml_path(self.addon.path, folder, self.addon.default_xml_folder)
+        if font_path and progress_callback:
+            progress_callback("Checking fontsets in Font.xml...")
+        root = get_root_from_file(font_path) if font_path else None
+        if root is None:
+            return [], []
+        named, issues = _named_calls(root.iter("include"), font_path)
+        return [{"line": node.sourceline, "type": "include", "file": font_path, "name": name}
+                for node, name in named], issues
 
     def _template_refs(self, folder, progress_callback):
         """References for the folder's includes named in the skinshortcuts templates that count."""

@@ -262,6 +262,60 @@ class TestCheckFileReportsIt(unittest.TestCase):
         skin.reload(home)
         self.assertIn("Extra", skin.include_map["16x9"])
 
+    def _font_rows(self, *called):
+        """Undefined or unused include rows, then missing font rows, with the calls in Font.xml."""
+        self._write("Font.xml", f'<fonts>{called[0]}<fontset id="Default">{"".join(called[1:])}</fontset></fonts>')
+        self._write("Home.xml", '<window><controls><control type="label"><font>font13</font></control></controls></window>')
+        provider = InfoProvider()
+        provider.settings = {}
+        provider.init_addon(self.test_dir)
+        rows = provider.check_includes() + provider.check_fonts()
+        return [(r["rule"], r["subject"]) for r in rows
+                if r["rule"] in ("includes.undefined", "includes.unused", "fonts.undefined", "fonts.missing-font13")]
+
+    def test_files_font_xml_calls_supply_its_fonts(self):
+        """Fonts come from a file loaded at the top and one named on the call itself."""
+        self._write("Includes.xml", "<includes/>")
+        self._write("fonts/Params.xml", '<includes><include name="Set"><definition><font><name>$PARAM[name]</name>'
+                                        '<filename>a.ttf</filename></font></definition></include></includes>')
+        self._write("fonts/Plain.xml", '<includes><include name="Plain"><font><name>font13</name>'
+                                       '<filename>a.ttf</filename></font></include></includes>')
+        load = '<include file="fonts/Params.xml"/>'
+        call = '<include content="Set"><param name="name" value="font13"/></include>'
+        self.assertEqual(self._font_rows(load, call, '<include file="fonts/Plain.xml">Plain</include>'), [])
+        self.assertEqual(self._font_rows("", call), [("includes.undefined", "Set"), ("fonts.missing-font13", "font13"),
+                                                     ("fonts.undefined", "font13")])
+
+    def test_font_xml_calls_load_before_window_calls(self):
+        """A name defined in a file Font.xml calls and in one a window calls keeps the first."""
+        self._write("Includes.xml", "<includes/>")
+        for name in ("Fonts", "Window"):
+            self._write(f"{name}.xml", f'<includes><include name="Same"><{name.lower()}/></include></includes>')
+        self._write("Font.xml", '<fonts><include file="Fonts.xml"/></fonts>')
+        self._write("Home.xml", '<window><controls><include file="Window.xml">Same</include></controls></window>')
+        skin = Skin(path=self.test_dir, settings={})
+        self.assertEqual(os.path.basename(skin.include_map["16x9"]["Same"][2]), "Fonts.xml")
+
+    def test_saving_font_xml_or_a_file_it_calls_reloads_them(self):
+        """Fonts follow an edit to Font.xml's calls and to the file they name."""
+        def fonts(path):
+            skin.reload(path)
+            return [font["name"] for font in skin.fonts["16x9"]]
+
+        body = '<includes><include name="Set"><font><name>{}</name><filename>a.ttf</filename></font></include></includes>'
+        self._write("Includes.xml", "<includes/>")
+        called = self._write("Set.xml", body.format("font13"))
+        font_xml = self._write("Font.xml", '<fonts><fontset id="Default"/></fonts>')
+        skin = Skin(path=self.test_dir, settings={})
+        self.assertEqual(fonts(font_xml), [])
+        self._write("Font.xml", '<fonts><fontset id="Default"><include file="Set.xml">Set</include></fontset></fonts>')
+        self.assertEqual(fonts(font_xml), ["font13"])
+        self._write("Set.xml", body.format("font20_title"))
+        self.assertEqual(fonts(called), ["font20_title"])
+        self._write("Font.xml", '<fonts><fontset id="Default"/></fonts>')
+        self.assertEqual(fonts(font_xml), [])
+        self.assertNotIn("Set", skin.include_map["16x9"])
+
     def test_include_files_in_a_subfolder_load(self):
         """Nested file paths are taken from the resolution folder, and each file is checked."""
         self._write("Includes.xml", '<includes><include file="Data/A.xml"/></includes>')
@@ -372,8 +426,9 @@ class TestDefaultFolderFallback(unittest.TestCase):
                          '<res width="1280" height="720" default="true" folder="720p"/>'
                          '<res width="1024" height="768" folder="4x3"/></extension></addon>',
             "720p/Includes.xml": '<includes><include name="Btn"><width>200</width></include></includes>',
-            "720p/Font.xml": '<fonts><fontset id="Default"><font><name>font13</name>'
-                             '<filename>a.ttf</filename><size>13</size></font></fontset></fonts>',
+            "720p/Font.xml": '<fonts><fontset id="Default"><include file="Set.xml">Set</include></fontset></fonts>',
+            "720p/Set.xml": '<includes><include name="Set"><font><name>font13</name>'
+                            '<filename>a.ttf</filename><size>13</size></font></include></includes>',
             "720p/Home.xml": '<window><controls><control type="label"><include>Btn</include>'
                              '<font>font13</font></control></controls></window>',
             "4x3/Home.xml": '<window><controls><control type="label"><include>Btn</include>'
@@ -388,7 +443,8 @@ class TestDefaultFolderFallback(unittest.TestCase):
         provider.settings = {}
         provider.init_addon(root)
         rows = provider.check_includes() + provider.check_fonts()
-        self.assertEqual([r["rule"] for r in rows if r["rule"] in ("includes.undefined", "fonts.undefined")], [])
+        rules = ("includes.undefined", "includes.unused", "fonts.undefined")
+        self.assertEqual([r["rule"] for r in rows if r["rule"] in rules], [])
 
 
 if __name__ == "__main__":

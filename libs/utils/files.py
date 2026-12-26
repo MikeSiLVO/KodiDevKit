@@ -117,6 +117,11 @@ def xml_folder_paths(skin_path: str, folder: str, default_folder: Optional[str],
     return [os.path.join(skin_path, f, name) for f in folders for name in names]
 
 
+def font_xml_path(skin_path: str, folder: str, default_folder: Optional[str]) -> Optional[str]:
+    """Path of the xml folder's Font.xml, else of the default one's; None without either."""
+    return check_paths(xml_folder_paths(skin_path, folder, default_folder, "Font.xml", "font.xml"))
+
+
 def is_inside(path: str, root: str) -> bool:
     """True when the path, links followed, lies within the root folder."""
     root = os.path.realpath(root)
