@@ -851,24 +851,24 @@ class XmlInterpreter:
     def _walk_fonts(self, node):
         """Walk the children of <fonts>."""
         for child in node:
-            if child.tag not in FONTS_CHILDREN:
+            if child.tag == "fontset":
+                self._walk_fontset(child)
+            elif child.tag not in FONTS_CHILDREN:
                 self._add_issue(
                     child, SEVERITY_WARNING,
                     f"<{child.tag}> is not valid inside <fonts> (only <fontset>)", rule="xml.invalid-tag",
                 )
-            else:
-                self._walk_fontset(child)
 
     def _walk_fontset(self, node):
         """Walk the children of <fontset>."""
         for child in node:
-            if child.tag not in FONTSET_CHILDREN:
+            if child.tag == "font":
+                self._walk_font(child)
+            elif child.tag not in FONTSET_CHILDREN:
                 self._add_issue(
                     child, SEVERITY_WARNING,
                     f"<{child.tag}> is not valid inside <fontset> (only <font>)", rule="xml.invalid-tag",
                 )
-            else:
-                self._walk_font(child)
 
     def _walk_font(self, node):
         """Walk the children of <font>."""

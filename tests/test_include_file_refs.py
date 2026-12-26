@@ -342,6 +342,23 @@ class TestCheckFileReportsIt(unittest.TestCase):
         found = [i for i in provider.check_values() if "Case mismatch for" in i["message"]]
         self.assertEqual(len(found), 1)
 
+    def test_full_run_checks_font_xml(self):
+        """Missing files Font.xml calls, and a Font.xml that does not parse, are reported once."""
+        def rows(text):
+            self._write("Font.xml", text)
+            provider = InfoProvider()
+            provider.settings = {}
+            provider.init_addon(self.test_dir)
+            return [(r["rule"], r["subject"], os.path.basename(r["file"]), r["line"]) for r in provider.check_values()]
+
+        self._write("Includes.xml", "<includes/>")
+        self.assertEqual(rows('<fonts>\n<include file="Top.xml"/>\n<fontset id="Default">'
+                              '<include file="In.xml">Set</include></fontset></fonts>'),
+                         [("xml.missing-include-file", "Top.xml", "Font.xml", 2),
+                          ("xml.missing-include-file", "In.xml", "Font.xml", 3)])
+        broken = rows('<fonts><fontset id="Default"><font></fontset></fonts>')
+        self.assertEqual([(rule, name) for rule, _subject, name, _line in broken], [("xml.parse-error", "Font.xml")])
+
 
 class TestResourceIncludes(unittest.TestCase):
     """Include calls into a resource add-on, installed beside the skin or not."""

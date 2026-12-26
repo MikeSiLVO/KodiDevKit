@@ -15,6 +15,7 @@ from ..utils.expressions import (
     is_dynamic_expression,
     is_number,
 )
+from ..utils.files import font_xml_path
 from ..utils.validation import create_issue, deduplicate_issues, merge_include_issues
 from ..addon.translations import get_po_file
 from ..skin.generated import SKINVARIABLES
@@ -366,12 +367,15 @@ class CheckerMixin:
         return self._reported("Images", checker.check(progress_callback=progress_callback))
 
     def check_values(self, progress_callback=None):
-        """Check every XML file as check_file does, merging per-call include rows."""
+        """Check window files and a skin's Font.xml as check_file does, merging per-call rows."""
         if not self.addon:
             return []
 
         listitems = []
-        xml_files = list(self.addon.get_xml_files())
+        # Kodi never loads a Font.xml from a script add-on
+        folders = self.addon.xml_folders if self.addon.type == "skin" else []
+        fonts = [font_xml_path(self.addon.path, folder, None) for folder in folders]
+        xml_files = [*self.addon.get_xml_files(), *filter(None, fonts)]
         total_files = len(xml_files)
 
         if progress_callback:

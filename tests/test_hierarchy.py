@@ -97,11 +97,11 @@ class TestIncludesChildren(unittest.TestCase):
 
 
 class TestFontsHierarchy(unittest.TestCase):
-    def test_fonts_only_fontset(self):
-        self.assertEqual(FONTS_CHILDREN, frozenset({"fontset"}))
+    def test_fonts_children(self):
+        self.assertEqual(FONTS_CHILDREN, frozenset({"fontset", "include"}))
 
-    def test_fontset_only_font(self):
-        self.assertEqual(FONTSET_CHILDREN, frozenset({"font"}))
+    def test_fontset_children(self):
+        self.assertEqual(FONTSET_CHILDREN, frozenset({"font", "include"}))
 
     def test_font_children(self):
         required = {"name", "filename", "size"}

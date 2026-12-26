@@ -67,13 +67,14 @@ INCLUDES_CHILDREN = frozenset({
     "include", "default", "constant", "variable", "expression", "map",
 })
 
-FONTS_CHILDREN = frozenset({"fontset"})
+FONTS_CHILDREN = frozenset({"fontset", "include"})
 
-FONTSET_CHILDREN = frozenset({"font"})
+FONTSET_CHILDREN = frozenset({"font", "include"})
 
 FONT_CHILDREN = frozenset({
     "name", "filename", "size", "style",
     "color", "shadow", "aspect", "linespacing",
+    "include",
 })
 
 # <value> with an optional condition
