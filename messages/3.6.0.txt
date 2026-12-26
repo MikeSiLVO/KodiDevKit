@@ -1,0 +1,35 @@
+  KodiDevKit 3.6.0
+  =================
+
+  New
+  ---
+  - The Kodi Repo check reports an add-on the skin imports that the repo
+    of the release checked does not hold, or holds only in an older
+    version. It downloads the add-on list from mirrors.kodi.tv; set
+    repo_import_check to false to turn it off.
+  - An image path with a doubled slash is an error: a repo install packs
+    media/ and finds no image there.
+  - Includes called from a resource add-on (resource://) are read when the
+    add-on is installed.
+  - A missing include file that Font.xml calls, and a Font.xml that does
+    not parse, are reported.
+  - Go to definition on a name Skin Shortcuts or script.skinvariables
+    writes opens the line in shortcuts/ it comes from.
+
+  Fewer false reports
+  -------------------
+  - Fonts and includes from the files Font.xml calls with <include file>
+    are read.
+  - An include only the default folder's Font.xml calls is not reported as
+    unused for a folder that uses that Font.xml.
+  - Image paths made of $VAR values that never show together.
+  - Every window folder of a script add-on is checked, and names only the
+    active skin can define are left out.
+
+  Changes
+  -------
+  - The names Skin Shortcuts and script.skinvariables write are taken from
+    the skin's shortcuts files. A name they will not write is an error.
+  - "none" as an image is reported, and sortby="none" is a warning that
+    says why it works.
+  - Adding a label leaves the rest of strings.po as it was.
