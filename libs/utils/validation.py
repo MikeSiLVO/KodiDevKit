@@ -75,10 +75,13 @@ def _forwarded(params, outer):
 class CallContexts:
     """Param sets each include of the folder is called with, through forwards and built names."""
 
-    def __init__(self, addon, folder):
+    def __init__(self, addon, folder, is_unread=None):
         if not addon._include_usages_built:
             addon.index_builder.build_include_usages()
         self.usages = addon.include_usages.get(folder, {})
+        if is_unread:
+            self.usages = {name: [u for u in usages if not is_unread(u["file"], u["line"])]
+                           for name, usages in self.usages.items()}
         self._includes = getattr(addon, "include_map", {}).get(folder, {})
         self.contexts = {}
         self._fill()

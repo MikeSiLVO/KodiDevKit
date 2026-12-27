@@ -109,7 +109,7 @@ class NavigationMixin(CheckerMixin):
         return "%s:%s" % (path, int(font_node.get("line") or 0))
 
     def _get_includes_for_folder(self, folder):
-        """Get the engine's rows plus expression, map and constant rows for jump-to-definition."""
+        """Get the engine's rows plus expression, map, constant and unloaded ones, for jumping."""
         result = super()._get_includes_for_folder(folder)
         if not self.addon or not hasattr(self.addon, "include_map"):
             return result
@@ -143,4 +143,4 @@ class NavigationMixin(CheckerMixin):
                 "content": self.addon.constant_map.get(folder, {}).get(name, ""),
             })
 
-        return result
+        return result + self.addon.unloaded_definitions(folder)

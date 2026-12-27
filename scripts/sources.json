@@ -295,6 +295,13 @@
     ]
   },
   {
+    "symbol": "libs/skin/unread.py:UnreadLines._is_unread",
+    "kodi": [
+      "xbmc/guilib/GUIIncludes.cpp:CGUIIncludes::LoadIncludes",
+      "xbmc/guilib/GUIIncludes.cpp:CGUIIncludes::ResolveIncludes"
+    ]
+  },
+  {
     "symbol": "libs/utils/infobool.py:<module>",
     "kodi": [
       "xbmc/interfaces/json-rpc/XBMCOperations.cpp:CXBMCOperations::GetInfoBooleans",
@@ -343,6 +350,15 @@
     "kodi": [
       "xbmc/GUIInfoManager.cpp:CGUIInfoManager::TranslateSingleString",
       "xbmc/Util.cpp:CUtil::SplitParams"
+    ]
+  },
+  {
+    "symbol": "libs/utils/infobool.py:_version_test",
+    "kodi": [
+      "xbmc/utils/SystemInfo.cpp:CSysInfo::GetVersion",
+      "xbmc/utils/SystemInfo.cpp:CSysInfo::GetVersionShort",
+      "xbmc/utils/SystemInfo.cpp:CSysInfo::GetVersionCode",
+      "xbmc/GUIInfoManager.cpp:CGUIInfoManager::GetMultiInfoBool"
     ]
   },
   {

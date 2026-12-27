@@ -3,6 +3,7 @@
 import os
 import posixpath
 import re
+from functools import partial
 
 from ..utils.validation import (
     CallContexts,
@@ -21,7 +22,6 @@ from ..utils.validation import (
 from ..utils.files import folder_entries, font_xml_path, is_inside, miscased_name
 from ..utils.xml import get_params, get_root_from_file
 from ..utils.expressions import resolve_params_in_text
-from ..utils.infobool import static_value
 from .constants import SEVERITY_ERROR
 
 # what each script's names and files start with, to name it to a skin that does not import it
@@ -151,7 +151,7 @@ def _nested_call_name(inc_tag, params):
     return None
 
 
-def _call_graph(includes):
+def _call_graph(includes, never_spliced):
     """Calls each include makes to another as (callee, line, file), minus ones that may not run."""
     calls = {}
     for name, (node, _params, file_path) in includes.items():
@@ -163,7 +163,7 @@ def _call_graph(includes):
             if callee in includes and "name" not in call.attrib
             # a param in the condition can leave it empty in the nested copy, ending the loop
             and "$PARAM[" not in (call.get("condition") or "")
-            and static_value(call.get("condition") or "true") is not False]
+            and not never_spliced(call)]
     return calls
 
 
@@ -199,7 +199,7 @@ class ValidationInclude:
     def _cycle_issues(self, folder):
         """Issues for includes that reach themselves through calls, which Kodi expands forever."""
         includes = self.addon.include_map.get(folder, {})
-        calls = _call_graph(includes)
+        calls = _call_graph(includes, partial(self.addon.resolver.never_spliced, folder=folder))
         issues, seen, done = [], set(), set()
 
         def visit(name, path):

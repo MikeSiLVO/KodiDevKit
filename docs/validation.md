@@ -56,6 +56,14 @@ Kodi 23 (Q) is still in development. Its data follows Kodi's development branch,
 
 The release picks the control schema, the window table, the builtin and boolean-condition completions, and the bundled `colors.xml` / `strings.po`, so anything Kodi added in a later release is an error on an older skin.
 
+An include that a version condition keeps off the targeted release is not checked. This covers a file under `<includes>` and an include call:
+
+```xml
+<include file="Includes_Piers.xml" condition="String.StartsWith(System.BuildVersion,22)" />
+```
+
+On a skin targeting Omega, that file is reported only for faults of the file itself, such as broken XML or a byte order mark. Using one of its names without the condition is still reported. `System.BuildVersion` and `System.BuildVersionShort` settle a condition by the major version. `System.BuildVersionCode` still holds the previous release's number in an alpha, beta or RC, so `String.StartsWith(System.BuildVersionCode,22)` leaves the include checked on Piers and Q alike.
+
 Piers-only skinning so far:
 
 | Feature | Surface |

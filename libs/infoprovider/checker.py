@@ -57,6 +57,9 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# rules about the file itself, which hold even where Kodi never reads it
+FILE_RULES = ("files.", "repo.", "xml.parse-error")
+
 # every hover re-enters get_po_files; keyed by mtime so a refreshed snapshot reloads
 _CORE_PO_CACHE: dict = {}
 
@@ -252,15 +255,21 @@ class CheckerMixin:
             cache[folder] = (variables, table)
         return cache[folder][1]
 
+    def _left_out(self, path, line, rule):
+        """True for a skinvariables or resource file row, or an unread line's, file rules aside."""
+        if self.addon.generated.script_of(path) == SKINVARIABLES or path in getattr(self.addon, "resource_files", ()):
+            return True
+        return (self._can_resolve() and self.addon.unread.covers(path, line)
+                and not rule.startswith(FILE_RULES))
+
     def _reported(self, category, issues):
-        """Drop skinvariables and resource file rows, move rows to a tag's start, mark mutes."""
+        """Drop skinvariables, resource and unread rows, move rows to a tag's start, mark mutes."""
         kept = []
         for issue in issues:
             path, line = issue.get("file") or "", issue.get("line") or 0
-            if self.addon.generated.script_of(path) == SKINVARIABLES or path in getattr(self.addon, "resource_files", ()):
-                continue
             first = tag_start_line(path, line) if line and path.lower().endswith(".xml") else line
-            kept.append({**issue, "line": first} if first != line else issue)
+            if not self._left_out(path, first, issue["rule"]):
+                kept.append({**issue, "line": first} if first != line else issue)
         issues = kept
         if not self.addon or not issues:
             return issues

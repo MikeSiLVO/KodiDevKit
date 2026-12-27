@@ -127,10 +127,62 @@ def check_condition(condition: str) -> tuple[str, str] | None:
     return None
 
 
-def static_value(condition: str) -> bool | None:
-    """True or False when the condition reads the same in any state, else None."""
+def static_value(condition: str, kodi_version: int | None = None) -> bool | None:
+    """True or False when the condition never changes, on the given Kodi or on any, else None."""
     tokens = _tokens(condition)
-    return None if tokens is None else _value(tokens, {})
+    if tokens is None:
+        return None
+    values = {} if kodi_version is None else {
+        token: value for token in tokens if (value := _version_test(token, kodi_version)) is not None}
+    return _value(tokens, values)
+
+
+def version_rules_out(condition: str, kodi_version: int) -> bool:
+    """True when tests of Kodi's version make the condition false on every build of that Kodi."""
+    # a plain false is no version test; scripts write one for what a user has turned off
+    return static_value(condition) is not False and static_value(condition, kodi_version) is False
+
+
+def _version_test(operand: str, kodi_version: int) -> bool | None:
+    """True or False when every build of that Kodi answers the version test alike, else None."""
+    if "buildversion" not in operand.lower():
+        return None
+    parts = split_info(operand)
+    if len(parts) != 2:
+        return None
+    (category, _), (test, params) = parts
+    args = _arguments(params)
+    if len(args) != 2:
+        return None
+    label, wanted = args[0].lower(), args[1].lower()
+    majors = {"system.buildversion": [kodi_version], "system.buildversionshort": [kodi_version],
+              # an alpha, beta or RC still carries the previous release's number here
+              "system.buildversioncode": [kodi_version - 1, kodi_version]}.get(label, [])
+    if category == "string":
+        answers = {_text_test(test, f"{major}.", wanted) for major in majors}
+    # Kodi reads a text with a colon as a time, and the full version text holds one
+    elif category == "integer" and label != "system.buildversion" and re.fullmatch(r"\d+", wanted):
+        answers = {_number_test(test, major, int(wanted)) for major in majors}
+    else:
+        return None
+    return answers.pop() if len(answers) == 1 else None
+
+
+def _text_test(test: str, start: str, wanted: str) -> bool | None:
+    """A String test's answer on a text known only by its start, or None if that can't settle it."""
+    if not wanted[:1].isdigit():
+        return None
+    if (test == "startswith" and start.startswith(wanted)) or (test == "contains" and wanted in start):
+        return True
+    if test in ("startswith", "isequal") and not wanted.startswith(start):
+        return False
+    return None
+
+
+def _number_test(test: str, number: int, wanted: int) -> bool | None:
+    """An Integer test's answer on the two numbers, or None for a test that takes one."""
+    return {"isequal": number == wanted, "isgreater": number > wanted, "isgreaterorequal": number >= wanted,
+            "isless": number < wanted, "islessorequal": number <= wanted}.get(test)
 
 
 def condition_states(conditions: list[str], limit: int = 10) -> list[dict[str, bool]] | None:
@@ -312,9 +364,14 @@ def unknown_info_arguments(condition: str, names: dict) -> list[tuple[str, str]]
     return found
 
 
+def _arguments(params: str) -> list[str]:
+    """Arguments of a test, cut at top-level commas, quotes stripped."""
+    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in split_top_level_commas(params)]
+
+
 def _info_arguments(category: str, test: str, params: str) -> list[str]:
     """Arguments a String or Integer test reads as infos, quotes stripped; none for other tests."""
-    args = [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in split_top_level_commas(params)]
+    args = _arguments(params)
     if category == "string":
         return args[:1] if test == "isempty" or len(args) == 2 else []
     if category == "integer" and test != "valueof":

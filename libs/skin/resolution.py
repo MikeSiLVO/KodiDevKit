@@ -8,7 +8,7 @@ import logging
 from lxml import etree as ET
 
 from ..utils.expressions import expression_names, flatten_expressions, resolve_params_in_text
-from ..utils.infobool import static_value
+from ..utils.infobool import static_value, version_rules_out
 from ..utils.validation import resolve_param_in_name
 from ..utils.xml import get_params
 from ..skin.include import SkinInclude
@@ -78,14 +78,6 @@ class _IncludeCall(NamedTuple):
     conditional: bool
 
 
-def _never_spliced(include_node):
-    """True when the call's condition is empty or always false."""
-    condition = include_node.get("condition")
-    # Kodi empties an unknown $PARAM, and an empty condition never splices the include
-    return condition is not None and (not resolve_param_in_name(condition).strip()
-                                      or static_value(condition) is False)
-
-
 def _repeated_splice(spliced, parent, include_node, call):
     """True when a conditional all-control splice repeats an earlier one; a new one is recorded."""
     # every branch splices and nesting multiplies them; a repeat adds nothing to check
@@ -101,9 +93,10 @@ def _repeated_splice(spliced, parent, include_node, call):
 class SkinResolution:
     """Resolver for a skin's includes, constants, expressions and defaults."""
 
-    def __init__(self, include_maps: SkinMaps, skin_path: str):
+    def __init__(self, include_maps: SkinMaps, skin_path: str, kodi_version: int):
         self.include_maps = include_maps
         self.skin_path = skin_path
+        self.kodi_version = kodi_version
 
         self.include_map = include_maps.includes
         self.default_map = include_maps.defaults
@@ -260,7 +253,7 @@ class SkinResolution:
     _PATH_SEP = "\t"
 
     def resolve_includes(self, node, folder: str, spliced=None, _stamp=True):
-        """Resolve includes, skipping cyclic, always-false and repeated conditional ones."""
+        """Resolve includes, skipping cyclic, never-spliced and repeated conditional ones."""
         if node is None:
             return
 
@@ -270,7 +263,7 @@ class SkinResolution:
 
         include_node = node.find("include")
         while include_node is not None:
-            call = self._include_call(include_node, includes_for_folder)
+            call = self._include_call(include_node, folder)
             if call is None:
                 include_node = next(include_node.itersiblings("include"), None)
                 continue
@@ -280,9 +273,22 @@ class SkinResolution:
             # rescan from the first include so spliced ones resolve in document order
             include_node = node.find("include")
 
-    def _include_call(self, include_node, includes):
+    def release_rules_out(self, condition: str, folder: str) -> bool:
+        """True when a version test, in an $EXP or not, makes the condition false on the release."""
+        flattened, _unknown = flatten_expressions(condition, self.expression_map.get(folder, {}))
+        return version_rules_out(flattened, self.kodi_version)
+
+    def never_spliced(self, include_node, folder):
+        """True when the call's condition is empty, always false or ruled out by the release."""
+        condition = include_node.get("condition")
+        # Kodi empties an unknown $PARAM, and an empty condition never splices the include
+        return condition is not None and (not resolve_param_in_name(condition).strip()
+                                          or static_value(condition) is False
+                                          or self.release_rules_out(condition, folder))
+
+    def _include_call(self, include_node, folder):
         """Call's include, params and ancestry; None if it never splices or is unknown or cyclic."""
-        if _never_spliced(include_node):
+        if self.never_spliced(include_node, folder):
             return None
 
         # Kodi keeps the spaces around the name and finds no include for a padded one
@@ -295,7 +301,7 @@ class SkinResolution:
         # cycle check by stamped path; lxml proxy ids are reused
         path_attr = include_node.get("_kdk_inc_path")
         path = path_attr.split(self._PATH_SEP) if path_attr else []
-        include_def = includes.get(inc_name) if inc_name else None
+        include_def = self.include_map.get(folder, {}).get(inc_name) if inc_name else None
         if include_def is None or inc_name in path:
             if include_def is None and inc_name:
                 logger.debug("Skin has invalid include: %s", inc_name)

@@ -63,8 +63,9 @@ class ValidationMap:
             winners = {d["name"]: d for d in definitions if d["name"]}
 
             if not supported:
-                anchor = next(iter(definitions + usages), None)
-                if anchor:
+                read = [u for u in usages if not self.addon.unread.covers(u["file"], u["line"])]
+                anchor = next(iter(definitions + read), None)
+                if anchor and (read or not usages):
                     issues.append(self._issue(
                         "maps.unsupported",
                         anchor["file"], anchor["line"],

@@ -336,6 +336,7 @@ class TestParamSubstitutionWithSkin(unittest.TestCase):
 
         skin = Skin.__new__(Skin)
         skin.path = self.root
+        skin.api_version = "piers"
         folder = self.folder_name
         for name in ("include_map", "default_map", "constant_map", "constant_source_map",
                      "variable_map", "map_map", "expression_map", "expression_source_map"):

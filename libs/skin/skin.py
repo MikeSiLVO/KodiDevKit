@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..utils.expressions import PARAM_PATTERN, resolve_params_in_text
 from ..utils.files import check_paths, font_xml_path, is_inside, xml_folder_paths
-from ..utils.infobool import condition_states
+from ..utils.infobool import condition_states, version_rules_out
 from ..utils.xml import comment_only_lines, get_params, get_root_from_file
 from ..utils.validation import normalize_control_id
 from ..addon.addon import Addon
@@ -16,6 +16,7 @@ from .generated import KINDS, Generated
 from .maps import SkinMaps
 from .resolution import SkinResolution
 from .resources import SkinResources
+from .unread import UnreadLines
 import logging
 from typing import Any
 
@@ -164,6 +165,7 @@ class Skin(Addon):
 
         self.include_usages: dict = {}
         self._include_usages_built = False
+        self._unread: UnreadLines | None = None
 
         self.update_include_list()
         self._load_colors_and_fonts()
@@ -195,8 +197,15 @@ class Skin(Addon):
             include_maps.variables = self.variable_map
             include_maps.expressions = self.expression_map
 
-            self._resolver = SkinResolution(include_maps, self.path)
+            self._resolver = SkinResolution(include_maps, self.path, self.kodi_version)
         return self._resolver
+
+    @property
+    def unread(self) -> UnreadLines:
+        """The lines a version test keeps the release from reading, found on first use."""
+        if self._unread is None:
+            self._unread = UnreadLines(self)
+        return self._unread
 
     @property
     def resource_loader(self) -> "SkinResources":
@@ -393,6 +402,7 @@ class Skin(Addon):
             xml_folder = os.path.join(self.path, folder)
             paths = xml_folder_paths(self.path, folder, self.default_xml_folder, "Includes.xml", "includes.xml")
             self.include_files[folder] = []
+            self.unloaded_files[folder] = []
             self.called_files[folder] = []
 
             # start empty so a renamed or deleted include does not linger across reloads
@@ -416,6 +426,7 @@ class Skin(Addon):
             else:
                 logger.info("Could not find include file in %s", xml_folder)
             self._load_called_files(folder)
+            self._settle_unloaded(folder)
 
             prev = self._last_include_count.get(folder)
             curr = (len(self.include_map.get(folder, {})) +
@@ -604,13 +615,43 @@ class Skin(Addon):
                 self._keep_first("include", self.include_map, folder, name, node, xml_file,
                                  (node, params, xml_file))
             elif "file" in node.attrib:
-                nested = conditions + ((node.attrib["condition"],) if "condition" in node.attrib else ())
-                self.update_includes(self._include_file_path(folder, node.attrib["file"]), folder, nested)
+                self._load_file(node, folder, conditions)
+
+    def _load_file(self, node, folder, conditions):
+        """Load the file an <include file> names, or skip it when the release rules it out."""
+        path = self._include_file_path(folder, node.attrib["file"])
+        condition = node.get("condition")
+        if condition is None:
+            self.update_includes(path, folder, conditions)
+        elif version_rules_out(condition, self.kodi_version):
+            self._skip_file(path, folder)
+        else:
+            self.update_includes(path, folder, conditions + (condition,))
+
+    def _skip_file(self, path, folder):
+        """Skip an include file the release never loads, recording it and the files it names."""
+        path = os.path.normpath(path)
+        root = get_root_from_file(path)
+        if path in self.unloaded_files[folder] or root is None or root.tag.lower() != "includes":
+            return
+        self.unloaded_files[folder].append(path)
+        for node in root.iter("include"):
+            if "file" in node.attrib:
+                self._skip_file(self._include_file_path(folder, node.attrib["file"]), folder)
+
+    def _settle_unloaded(self, folder):
+        """Settle which skipped files nothing else loads, with a notice for each."""
+        self.unloaded_files[folder] = [path for path in self.unloaded_files[folder]
+                                       if path not in self.include_files[folder]]
+        for path in self.unloaded_files[folder]:
+            self.add_notice(f"{os.path.relpath(path, self.path)} is skipped: "
+                            f"{self.release_label(self.api_version)} never loads it")
 
     def reload(self, *paths):
-        """Reload the caches edits to the files affect, each once; include usages rebuilt on use."""
+        """Reload the caches file edits affect, each once; include usages, unread lines on use."""
         self.include_usages = {}
         self._include_usages_built = False
+        self._unread = None
         includes = colors_and_fonts = False
         for path in paths:
             includes |= self._changes_includes(path)
@@ -653,7 +694,7 @@ class Skin(Addon):
         return list(self.constant_map.get(folder, {}).keys())
 
     def return_node(self, keyword=None, folder=None, kinds=None):
-        """Return a name's definition, fonts first, or an unbuilt one's shortcuts element."""
+        """Return a name's definition, fonts first, else its shortcuts element or unloaded one."""
         if not keyword or not folder:
             return None
 
@@ -661,7 +702,7 @@ class Skin(Addon):
         return next((entry for kind, entry in found if kinds is None or kind in kinds), None)
 
     def _definitions_named(self, name, folder):
-        """Yield kind and lookup result per definition of the name, a shortcuts/ element last."""
+        """Yield kind and lookup result per definition of the name, shortcuts/ and unloaded last."""
         for font in self.fonts.get(folder, []):
             if font["name"] == name:
                 yield "font", font
@@ -683,6 +724,14 @@ class Skin(Addon):
             source = self.generated.source_of(kind, name)
             if source and source.content is not None:
                 yield kind, _definition_entry(name, source.content, source.file)
+
+        yield from ((entry["type"], entry) for entry in self.unloaded_definitions(folder) if entry["name"] == name)
+
+    def unloaded_definitions(self, folder):
+        """Lookup results for the named definitions in include files the release never loads."""
+        roots = [(path, get_root_from_file(path)) for path in self.unloaded_files.get(folder, [])]
+        return [_definition_entry(node.get("name"), node, path) for path, root in roots if root is not None
+                for node in root.iterchildren("*") if node.get("name")]
 
     def lookup_skin_map(self, folder, map_name, key, _visited=None):
         """Look up a key: own entries, then the ref chain; the key itself on a miss."""

@@ -136,6 +136,52 @@ class TestStaticValue(unittest.TestCase):
         self.assertIsNone(infobool.static_value("[false"))
         self.assertIsNone(infobool.static_value("$PARAM[texture] + false"))
 
+    def _answers(self, condition):
+        """The condition's value on Kodi 21, 22 and 23."""
+        return [infobool.static_value(condition, version) for version in (21, 22, 23)]
+
+    def test_version_text_is_known_up_to_the_minor(self):
+        """The major version settles a test; one that needs the minor or the build stays unknown."""
+        for label in ("System.BuildVersion", "system.buildversionshort"):
+            self.assertEqual(self._answers(f"String.StartsWith({label},22)"), [False, True, False])
+            self.assertEqual(self._answers(f'String.StartsWith({label}, "22.")'), [False, True, False])
+            self.assertEqual(self._answers(f"!String.StartsWith({label},2)"), [False, False, False])
+            self.assertEqual(self._answers(f"String.StartsWith({label},22.1)"), [False, None, False])
+            self.assertEqual(self._answers(f"String.IsEqual({label},22.0)"), [False, None, False])
+            self.assertEqual(self._answers(f"String.Contains({label},22)"), [None, True, None])
+            self.assertEqual(self._answers(f"String.EndsWith({label},22)"), [None, None, None])
+            self.assertEqual(self._answers(f"String.StartsWith({label},System.BuildVersion)"), [None, None, None])
+
+    def test_version_code_of_a_pre_release_is_the_last_release(self):
+        """A test the alphas and the release answer differently stays unknown."""
+        code = "System.BuildVersionCode"
+        self.assertEqual(self._answers(f"String.StartsWith({code},22)"), [False, None, None])
+        self.assertEqual(self._answers(f"Integer.IsGreaterOrEqual({code},22)"), [False, None, True])
+        self.assertEqual(self._answers(f"Integer.IsGreater({code},17)"), [True, True, True])
+
+    def test_version_as_a_number(self):
+        """The short version reads as its major number, the full one as a time."""
+        self.assertEqual(self._answers("Integer.IsGreater(System.BuildVersionShort,21)"), [False, True, True])
+        self.assertEqual(self._answers("Integer.IsEqual(System.BuildVersionShort,22)"), [False, True, False])
+        self.assertEqual(self._answers("Integer.IsLess(System.BuildVersionShort,22)"), [True, False, False])
+        self.assertEqual(self._answers("Integer.IsOdd(System.BuildVersionShort)"), [None, None, None])
+        self.assertEqual(self._answers("Integer.IsGreater(System.BuildVersion,21)"), [None, None, None])
+
+    def test_version_test_joins_the_rest_of_the_condition(self):
+        """Another operand decides only where the version leaves it open."""
+        since_22 = "String.StartsWith(System.BuildVersion,22)"
+        self.assertEqual(self._answers(f"{since_22} + Skin.HasSetting(a)"), [False, None, False])
+        self.assertEqual(self._answers(f"{since_22} | Skin.HasSetting(a)"), [None, True, None])
+        self.assertIsNone(infobool.static_value(since_22))
+
+    def test_only_a_version_test_rules_a_condition_out(self):
+        """A condition false whatever the version is not the version's doing."""
+        since_22 = "String.StartsWith(System.BuildVersion,22)"
+        self.assertTrue(infobool.version_rules_out(f"{since_22} + Skin.HasSetting(a)", 21))
+        self.assertFalse(infobool.version_rules_out(since_22, 22))
+        self.assertFalse(infobool.version_rules_out("false", 21))
+        self.assertFalse(infobool.version_rules_out(f"{since_22} + false", 21))
+
 
 class TestNegationProbe(unittest.TestCase):
 

@@ -579,7 +579,7 @@ class SkinIndex:
         return defined
 
     def _parse_windows(self, index, progress_callback):
-        """Parse every window file on threads, merging results in file order; returns the count."""
+        """Parse window files on threads, merge in file order, read uses first; return the count."""
         progress = _ParseProgress(progress_callback, sum(len(files) for files in self.skin.window_files.values()))
         for folder in self.skin.xml_folders:
             files = self.skin.window_files.get(folder, [])
@@ -592,7 +592,14 @@ class SkinIndex:
                 results = results_by_path.get(path)
                 if results:
                     self._merge_file(index, folder, path, results)
+            if getattr(self.skin, "unread", None):
+                self._put_read_uses_first(index, folder)
         return progress.count
+
+    def _put_read_uses_first(self, index, folder):
+        """Put each font's and label's read uses first, since checks report a name at its first."""
+        for usages in (*index['fonts_used'][folder].values(), *index['labels_used'][folder].values()):
+            usages.sort(key=lambda use: self.skin.unread.covers(use['file'], use['line']))
 
     def _parse_files(self, folder, paths, progress):
         """Parse the folder's files on threads: results by path, None where skipped or unread."""

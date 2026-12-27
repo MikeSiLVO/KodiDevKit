@@ -25,12 +25,12 @@ class Addon:
     """A Kodi addon: addon.xml metadata, language files, xml folders."""
 
     RELEASES = [
-        {"name": "omega", "label": "Kodi 21 (Omega)", "gui_version": "5.17.0", "gui_abi": "5.17.0",
-         "github_ref": "release:21.*-Omega"},
-        {"name": "piers", "label": "Kodi 22 (Piers)", "gui_version": "5.18.0", "gui_abi": "5.17.0",
-         "github_ref": "branch:Piers"},
-        {"name": "q", "label": "Kodi 23 (Q)", "gui_version": "5.19.0", "gui_abi": "5.17.0",
-         "github_ref": "branch:master", "development": True},
+        {"name": "omega", "kodi_version": "21", "label": "Kodi 21 (Omega)", "gui_version": "5.17.0",
+         "gui_abi": "5.17.0", "github_ref": "release:21.*-Omega"},
+        {"name": "piers", "kodi_version": "22", "label": "Kodi 22 (Piers)", "gui_version": "5.18.0",
+         "gui_abi": "5.17.0", "github_ref": "branch:Piers"},
+        {"name": "q", "kodi_version": "23", "label": "Kodi 23 (Q)", "gui_version": "5.19.0",
+         "gui_abi": "5.17.0", "github_ref": "branch:master", "development": True},
     ]
 
     LANG_START_ID = 32000
@@ -45,8 +45,9 @@ class Addon:
         self.xml_folders = []
         self.window_files = {}
         self.include_files = {}
+        # include files a version condition keeps the targeted release from loading
+        self.unloaded_files = {}
         self.font_file = None
-        self.api_version = None
         self.validation_index = None
         self.notices: list[str] = []
         self._index_builder = None
@@ -63,7 +64,7 @@ class Addon:
             raise ValueError(f"Failed to parse addon.xml at {self.xml_file}")
         self.root = root
 
-        self.api_version = self._resolve_release()
+        self.api_version: str = self._resolve_release()
 
         self.version = self.root.get("version")
         self.name = self.root.get("id")
@@ -97,6 +98,11 @@ class Addon:
             self.add_notice(f"Unknown kodi_release '{override}', checked against {self.release_label(release)} instead; "
                             f"known: {', '.join(item['name'] for item in self.RELEASES)}")
         return release
+
+    @property
+    def kodi_version(self) -> int:
+        """Major version number of the targeted Kodi release."""
+        return int(next(item["kodi_version"] for item in self.RELEASES if item["name"] == self.api_version))
 
     def targets_release(self, name: str) -> bool:
         """True when the targeted Kodi release is the named one or newer."""
