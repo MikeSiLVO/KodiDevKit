@@ -382,7 +382,7 @@ def _plain_schema_error(message):
     """The schema error in plain words where its form is known, else as lxml words it."""
     element = re.match(r"Element '([^']+)'", message)
     name = f"<{element.group(1)}>" if element else "An element"
-    if "The value '' is not accepted" in message:
+    if re.search(r"The value '\s*' is not accepted", message):
         return f"{name} is empty"
     length = re.search(r"length of '(\d+)'; this exceeds the allowed maximum length of '(\d+)'", message)
     if length:

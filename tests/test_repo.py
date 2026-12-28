@@ -163,6 +163,12 @@ class TestRepo(unittest.TestCase):
         self._addon(version="v1")
         self.assertIn("Kodi repo: version 'v1' is not major.minor.revision (e.g. 1.0.0)", self._messages())
 
+    def test_news_without_text(self):
+        """Blank news, line breaks and spaces included, is reported as empty."""
+        for news in ("", "\n        "):
+            self._addon(news=news)
+            self.assertEqual(self._messages(), ["Kodi repo: <news> is empty"])
+
     def test_artwork(self):
         """Empty, missing, undeclared, misplaced or wrongly sized artwork is reported."""
         self._write("fanart.jpg", b"\xff\xd8")
