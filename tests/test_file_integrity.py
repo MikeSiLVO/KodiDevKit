@@ -10,6 +10,7 @@ if package_dir not in sys.path:
     sys.path.insert(0, package_dir)
 
 from libs.infoprovider.provider import InfoProvider
+from libs.validation.filecheck import _case_clashes
 
 ADDON_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <addon id="skin.test" version="1.0.0" name="Test Skin" provider-name="Test">
@@ -97,13 +98,17 @@ class TestFileIntegrity(unittest.TestCase):
         rows = sorted((i["severity"], i["message"]) for i in self.issues()
                       if "BOM" not in i["message"] and "line endings" not in i["message"])
         self.assertEqual(rows, [
-            ("error", "16x9/A.xml differs from 16x9/a.xml only by case; one overwrites the other on Windows and macOS"),
-            ("error", "16x9/a.xml differs from 16x9/A.xml only by case; one overwrites the other on Windows and macOS"),
+            ("error", "16x9/A.xml and 16x9/a.xml differ only by case; one overwrites the other on Windows and macOS"),
             ("warning", "Kodi repo: Home - Copy.xml looks like a leftover, not a skin file"),
             ("warning", "Kodi repo: media/\u00c4rger.png has a non-ASCII name"),
             ("warning", "Kodi repo: skins may not ship keymaps (keys.xml)"),
             ("warning", "Kodi repo: skins may not ship python scripts (helper.py)"),
         ])
+
+    def test_case_clash_rows_match_the_renames_needed(self):
+        """Three clashing names listed out of order give two rows."""
+        rows = [rel for rel, _ in _case_clashes(["b.xml", "a.xml", "A.XML", "A.xml"])]
+        self.assertEqual(rows, ["A.xml", "a.xml"])
 
     def test_keymap_after_many_comments(self):
         """Dozens of leading comments never hang the check; a keymap behind some is found."""

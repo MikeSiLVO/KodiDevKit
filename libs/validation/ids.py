@@ -107,7 +107,7 @@ class ValidationIds:
     def _custom_window_issues(self, folder, custom_windows):
         """Custom windows Kodi refuses to load, or whose id sits outside the reviewed range."""
         issues = []
-        by_id = {}
+        first = {}
         for window_file, window_id in sorted(custom_windows.items()):
             path = os.path.join(self.addon.path, folder, window_file)
             if window_id is None or window_id.startswith("root:"):
@@ -118,7 +118,10 @@ class ValidationIds:
                     issues.append((path, f"Custom window root is <{window_id[5:]}>, not <window>, so Kodi does "
                                          f"not load it", SEVERITY_ERROR, "ids.custom-window-root", window_id[5:]))
                 continue
-            by_id.setdefault(window_id, []).append(window_file)
+            earlier = first.setdefault(window_id, window_file)
+            if earlier != window_file:
+                issues.append((path, f"Custom window id {window_id} is also used by {earlier}; Kodi loads one",
+                               SEVERITY_ERROR, "ids.custom-window-shared", window_id))
             full_id = str(int(window_id) + 10000)
             if full_id in self.window_ids:
                 name = self.window_names[self.window_ids.index(full_id)] or full_id
@@ -127,12 +130,6 @@ class ValidationIds:
             elif not 1100 <= int(window_id) <= 1199:
                 issues.append((path, f"Custom window id {window_id} is outside 1100-1199", SEVERITY_WARNING,
                                "ids.custom-window-range", window_id))
-        for window_id, files in by_id.items():
-            for window_file in files if len(files) > 1 else ():
-                others = ", ".join(f for f in files if f != window_file)
-                issues.append((os.path.join(self.addon.path, folder, window_file),
-                               f"Custom window id {window_id} is also used by {others}; Kodi loads one",
-                               SEVERITY_ERROR, "ids.custom-window-shared", window_id))
         return [{"message": m, "file": p, "line": 1, "severity": sev, "rule": rule, "subject": subject}
                 for p, m, sev, rule, subject in issues]
 

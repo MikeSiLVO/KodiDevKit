@@ -157,14 +157,12 @@ def _file_faults(root, rel, executable):
 
 
 def _case_clashes(rels):
-    """Yield the path and message per shipped path that differs from another only by case."""
-    by_folded = {}
-    for rel in rels:
-        by_folded.setdefault(rel.casefold(), []).append(rel)
-    for paths in by_folded.values():
-        for rel in paths if len(paths) > 1 else ():
-            others = ", ".join(p for p in paths if p != rel)
-            yield rel, f"{rel} differs from {others} only by case; one overwrites the other on Windows and macOS"
+    """Yield the path and message per shipped path that differs from an earlier one only by case."""
+    first = {}
+    for rel in sorted(rels):
+        earlier = first.setdefault(rel.casefold(), rel)
+        if earlier != rel:
+            yield rel, f"{earlier} and {rel} differ only by case; one overwrites the other on Windows and macOS"
 
 
 def shipped_files(root):
