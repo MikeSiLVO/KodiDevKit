@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: "0 9 8 * *"
+    cooldown:
+      exclude: ["MikeSiLVO/workflows/*"]
+    groups:
+      actions:
+        patterns: ["*"]
