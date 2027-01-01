@@ -18,9 +18,9 @@ jobs:
       matrix:
         python-version: ["3.8", "3.14"]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -58,7 +58,7 @@ jobs:
     name: engine mirrors kdk
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Paired branches share a name in both repos; against kdk main they read as drift.
       - name: Pick the kdk branch to compare against
@@ -75,13 +75,13 @@ jobs:
           fi
 
       - name: Check out kdk
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: MikeSiLVO/kdk
           ref: ${{ steps.kdk.outputs.ref }}
           path: .kdk-checkout
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 

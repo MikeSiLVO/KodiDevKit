@@ -18,17 +18,17 @@ jobs:
       # one this still opens the KodiDevKit PR, just unchecked and unmirrored.
       SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # kdk is public, so the default token reads it. Only the PR step below
       # needs SYNC_TOKEN, and a bad token should not kill the whole run here.
       - name: Check out kdk
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: MikeSiLVO/kdk
           path: .kdk-checkout
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -51,7 +51,7 @@ jobs:
       # Both halves must land together: the sync job compares KodiDevKit against
       # kdk's default branch, so merging one alone leaves main red.
       - name: Open a PR on KodiDevKit
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           branch: kodi-refs-refresh
@@ -62,7 +62,7 @@ jobs:
 
       - name: Open the matching PR on kdk
         if: env.SYNC_TOKEN != ''
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           token: ${{ secrets.SYNC_TOKEN }}
           path: .kdk-checkout
